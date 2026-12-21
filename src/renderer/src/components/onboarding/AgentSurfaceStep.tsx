@@ -11,6 +11,8 @@ import { Trans } from 'react-i18next'
 import { cn } from '@/lib/class-names'
 import { Badge } from '@/components/ui/badge'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { agentTerminalModeDisabledReason } from '@/components/agent/launch-settings/agent-choice-route-hint'
 import { i18n } from '@/i18n/i18n'
 import { useTranslate } from '@/i18n/use-translate'
 import { nativeChatToolRowVerb } from '@/components/native-chat/tools/lines/native-chat-tool-line-label'
@@ -30,6 +32,7 @@ export function AgentSurfaceStep({
   noChatAgentDetected = false
 }: AgentSurfaceStepProps) {
   const t = useTranslate()
+  const terminalDisabledReason = agentTerminalModeDisabledReason(t)
   return (
     <div className="space-y-6">
       <RadioGroup
@@ -50,10 +53,14 @@ export function AgentSurfaceStep({
             'components.onboarding.agentSurface.chat.description',
             'Agents reply in a chat, with rendered messages and diffs.'
           )}
-          note={t(
-            'components.onboarding.agentSurface.chat.terminalFallback',
-            'Agents without chat support fall back to a terminal.'
-          )}
+          note={
+            terminalDisabledReason
+              ? undefined
+              : t(
+                  'components.onboarding.agentSurface.chat.terminalFallback',
+                  'Agents without chat support fall back to a terminal.'
+                )
+          }
           warning={
             noChatAgentDetected
               ? t(
@@ -68,6 +75,7 @@ export function AgentSurfaceStep({
         />
         <SurfaceOption
           value="terminal"
+          disabledReason={terminalDisabledReason}
           icon={SquareTerminal}
           label={t('components.onboarding.agentSurface.terminal.label', 'Terminal')}
           description={t(
@@ -84,10 +92,13 @@ export function AgentSurfaceStep({
         <span>
           <Trans
             i18n={i18n}
-            defaults={t(
-              'components.onboarding.agentSurface.switchNote',
-              'Not a permanent choice. Switch any time in <em>Settings → Chat UI</em>.'
-            )}
+            defaults={
+              terminalDisabledReason ??
+              t(
+                'components.onboarding.agentSurface.switchNote',
+                'Not a permanent choice. Switch any time in <em>Settings → Chat UI</em>.'
+              )
+            }
             components={{
               em: <span className="font-medium text-foreground" />
             }}
@@ -100,6 +111,7 @@ export function AgentSurfaceStep({
 
 function SurfaceOption({
   value,
+  disabledReason,
   icon: Icon,
   label,
   badge,
@@ -111,6 +123,7 @@ function SurfaceOption({
   selected
 }: {
   value: AgentSurface
+  disabledReason?: string
   icon: LucideIcon
   label: string
   badge?: string
@@ -121,10 +134,13 @@ function SurfaceOption({
   preview: React.ReactNode
   selected: boolean
 }) {
-  return (
+  const option = (
     <RadioGroupItem
       value={value}
       variant="media"
+      disabled={!!disabledReason}
+      aria-description={disabledReason}
+      className={disabledReason ? 'pointer-events-none w-full' : undefined}
       // A replay can explicitly choose the saved surface without changing the radio value.
       onClick={() => {
         if (selected) {
@@ -159,6 +175,19 @@ function SurfaceOption({
         {warning ? <p className="text-xs text-status-warning-text">{warning}</p> : null}
       </div>
     </RadioGroupItem>
+  )
+  if (!disabledReason) {
+    return option
+  }
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <div className="flex min-w-0 cursor-not-allowed">{option}</div>
+      </TooltipTrigger>
+      <TooltipContent side="top" sideOffset={4} className="z-[110]">
+        {disabledReason}
+      </TooltipContent>
+    </Tooltip>
   )
 }
 

@@ -3,6 +3,7 @@ import {
   type PairedE2EEFramingPolicy,
   type PairedE2EEV2LatchStore
 } from '../../../../../shared/remote-runtime/e2ee/paired-e2ee-framing-policy'
+import { accountStorageName } from '../../padorca/session'
 
 // Hosts (by pinned public key) that took capability-carrying v2 token auth from this browser.
 const STORAGE_KEY = 'orca.web.e2eeV2Hosts.v1'
@@ -10,7 +11,9 @@ const MAX_LATCHED_HOSTS = 128
 
 function readLatchedHosts(): string[] {
   try {
-    const parsed: unknown = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? '[]')
+    const parsed: unknown = JSON.parse(
+      window.localStorage.getItem(accountStorageName(STORAGE_KEY)) ?? '[]'
+    )
     return Array.isArray(parsed)
       ? parsed.filter((key): key is string => typeof key === 'string' && key.length > 0)
       : []
@@ -36,7 +39,7 @@ const webLatchStore: PairedE2EEV2LatchStore = {
     current.add(hostPublicKeyB64)
     try {
       window.localStorage.setItem(
-        STORAGE_KEY,
+        accountStorageName(STORAGE_KEY),
         JSON.stringify([...new Set([...readLatchedHosts(), ...current])].slice(-MAX_LATCHED_HOSTS))
       )
     } catch {
@@ -66,7 +69,7 @@ export function unlatchWebHostFromE2EEV2(hostPublicKeyB64: string): void {
   latched = new Set([...(latched ?? []), ...readLatchedHosts()])
   latched.delete(hostPublicKeyB64)
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify([...latched]))
+    window.localStorage.setItem(accountStorageName(STORAGE_KEY), JSON.stringify([...latched]))
   } catch {
     // The in-memory change still applies for this page.
   }

@@ -4,10 +4,10 @@ import {
   getDefaultOnboardingState
 } from '../../../../../shared/onboarding/onboarding-defaults'
 import type { OnboardingState } from '../../../../../shared/onboarding/onboarding-state-types'
-import { ONBOARDING_STORAGE_KEY, readJson, writeJson } from '../web-storage'
+import { ONBOARDING_STORAGE_KEY, readJson, writeJson, webStorage } from '../web-storage'
 
 export function getStoredOnboarding(): OnboardingState {
-  const storedRaw = window.localStorage.getItem(ONBOARDING_STORAGE_KEY)
+  const storedRaw = webStorage.getItem(ONBOARDING_STORAGE_KEY)
   if (storedRaw) {
     const stored = readJson(ONBOARDING_STORAGE_KEY, getDefaultOnboardingState())
     if (stored.checklist.dismissed) {

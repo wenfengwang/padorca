@@ -13,6 +13,7 @@ import { sanitizeWebRuntimeWorkspaceSession } from './web-workspace-session'
 import { readLocalWebUIState } from '../preferences/web-ui-state'
 import { requireActiveEnvironmentOrNull } from '../../runtime/client/web-runtime-session'
 import { SESSION_STORAGE_KEY, readJson, writeJson } from '../web-storage'
+import { privateStorageName } from '../../padorca/session'
 
 export function sessionStorageKeyForHost(hostId?: string | null): string {
   const resolved = normalizeExecutionHostId(hostId) ?? LOCAL_EXECUTION_HOST_ID
@@ -24,7 +25,7 @@ export function sessionStorageKeyForHost(hostId?: string | null): string {
 /** Boot from written host partitions, not the repo catalog: folder-only targets have no repo row. */
 export function listStoredWorkspaceSessionHostIds(): ExecutionHostId[] {
   const hostIds = new Set<ExecutionHostId>([LOCAL_EXECUTION_HOST_ID])
-  const prefix = `${SESSION_STORAGE_KEY}.`
+  const prefix = `${privateStorageName(SESSION_STORAGE_KEY)}.`
   for (let index = 0; index < localStorage.length; index += 1) {
     const key = localStorage.key(index)
     if (!key?.startsWith(prefix)) {

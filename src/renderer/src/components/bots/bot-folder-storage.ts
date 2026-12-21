@@ -5,11 +5,7 @@ import { useEffect, useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
 import { translate } from '@/i18n/i18n'
 import { readFolderLayout, type BotFolder, type FolderLayout } from './bot-sidebar-folders'
-import {
-  BOT_FOLDER_KEY as key,
-  notifyBotFolders,
-  subscribeBotFolders
-} from './bot-folder-preference'
+import { botFolderStorageKey, notifyBotFolders, subscribeBotFolders } from './bot-folder-preference'
 
 type Snapshot = { raw: string | null; layout: FolderLayout }
 const empty: Snapshot = { raw: null, layout: readFolderLayout(null) }
@@ -18,7 +14,7 @@ const skip = () => () => {}
 
 // Mounted sidebars own the snapshot, including any embedded folder icons.
 let cached: WeakRef<Snapshot> | undefined
-function current(raw = localStorage.getItem(key)): Snapshot {
+function current(raw = localStorage.getItem(botFolderStorageKey())): Snapshot {
   if (raw === null) {
     return empty
   }
@@ -79,6 +75,7 @@ let lockDatabase: ReturnType<typeof indexedDbConnection> | undefined
 
 // HTTP origins lack Web Locks. IndexedDB serializes readwrite callbacks on the same store across tabs.
 async function commitWithDatabaseLock(commit: () => boolean): Promise<boolean> {
+  const key = botFolderStorageKey()
   lockDatabase ??= indexedDbConnection(indexedDB, key, 1, (db) => db.createObjectStore('lock'))
   const transaction = (await lockDatabase()).transaction('lock', 'readwrite')
   const done = committedTransaction(transaction)
@@ -98,6 +95,7 @@ export async function saveFolders(
   edit: (layout: FolderLayout) => FolderLayout,
   recoverOnCreate = false
 ): Promise<boolean> {
+  const key = botFolderStorageKey()
   const commit = (): boolean => {
     const raw = localStorage.getItem(key)
     let before: FolderLayout

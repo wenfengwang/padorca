@@ -1,4 +1,5 @@
 // Use IndexedDB so drafts do not compete with settings for localStorage quota.
+import { privateStorageName } from '@/web/padorca/session'
 
 import type { JSONContent } from '@tiptap/react'
 import {
@@ -239,7 +240,7 @@ export function removeLegacyLocalStorageNativeChatComposerDrafts(): void {
     const keys: string[] = []
     for (let position = 0; position < localStorage.length; position += 1) {
       const key = localStorage.key(position)
-      if (key?.startsWith(LEGACY_LOCAL_STORAGE_PREFIX)) {
+      if (key?.startsWith(privateStorageName(LEGACY_LOCAL_STORAGE_PREFIX))) {
         keys.push(key)
       }
     }

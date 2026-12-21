@@ -4,6 +4,7 @@ import {
   committedTransaction
 } from '@/app-shell/storage/indexeddb-connection'
 import { findIndexedRepoOwnerForHost } from '@/lib/workspace/ownership/repo-owner-index'
+import { privateStorageName } from '@/web/padorca/session'
 import { chatPaneKeySessionId } from '../../../../../shared/agent-session/view/chat-pane-address'
 import {
   getWorktreeExecutionHostId,
@@ -43,7 +44,7 @@ export type SidebarThread = AgentPaneThread & { saved?: SavedThread }
 const STORE = 'threads'
 let connect: (() => Promise<IDBDatabase>) | undefined
 function database() {
-  connect ??= indexedDbConnection(indexedDB, 'orca-thread-history', 1, (db) => {
+  connect ??= indexedDbConnection(indexedDB, privateStorageName('orca-thread-history'), 1, (db) => {
     db.createObjectStore(STORE, { keyPath: ['profile', 'key'] }).createIndex('profile', 'profile')
   })
   return connect()

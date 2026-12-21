@@ -9,6 +9,7 @@ import type { GlobalSettings } from '../../../../shared/settings/global-settings
 import { nativeChatPreferenceFor } from '../../../../shared/agent-launch/choices/structured-native-chat-launch-route'
 import { i18n } from '@/i18n/i18n'
 import { useTranslate } from '@/i18n/use-translate'
+import { isPadorca } from '@/web/padorca/mode'
 import { openAppHttpLink } from '@/lib/browser/navigation/app-http-link-open'
 import { useScrollEdgeFades } from '@/lib/list-interaction/use-scroll-edge-fades'
 import { cn } from '@/lib/class-names'
@@ -70,7 +71,7 @@ export function AgentStep({
   agentSurface,
   onAgentSurfaceChange,
   agentSurfaceSwitchable = false,
-  selectedAgent,
+  selectedAgent: choice,
   onSelect,
   detectedSet,
   isDetecting,
@@ -83,23 +84,25 @@ export function AgentStep({
   const t = useTranslate()
   const agentCatalog = getAgentCatalog()
   const gridFades = useScrollEdgeFades<HTMLElement>()
-  const chatMode = agentSurface === 'chat'
+  const chatMode = isPadorca || agentSurface === 'chat'
   // Chat runs only on native installs; an agent found only in WSL opens in a terminal.
   const opensAsChat = (id: TuiAgent): boolean =>
     chatAgents.includes(id) &&
     nativeChatPreferenceFor({ agentDefaultSurface: 'chat', nativeChatProviders }, id) &&
     (!detectedSet.has(id) || chatDetected === null || chatDetected.includes(id))
   const availableDetected = new Set([
-    ...detectedSet,
+    ...(isPadorca ? [] : detectedSet),
     ...(chatMode ? (chatDetected ?? []).filter(opensAsChat) : [])
   ])
+  const selectedAgent = isPadorca && choice && !availableDetected.has(choice) ? null : choice
   const detected = agentCatalog.filter((agent) => availableDetected.has(agent.id))
   const hasDetected = detected.length > 0
   const anyChatDetected =
     chatDetected === null
       ? detected.some((agent) => chatAgents.includes(agent.id))
       : chatDetected.length > 0
-  const noChatAgents = chatMode && !isDetecting && chatDetected !== null && !anyChatDetected
+  const noChatAgents =
+    !isPadorca && chatMode && !isDetecting && chatDetected !== null && !anyChatDetected
   // Without a chat-capable agent installed, Chat UI users see which ones to install.
   const worksInChat = noChatAgents
     ? agentCatalog.filter(
@@ -187,20 +190,28 @@ export function AgentStep({
     chatMode && anyChatDetected && selectedAgent !== null && availableDetected.has(selectedAgent)
       ? agentCatalog.find((a) => a.id === selectedAgent && !opensAsChat(a.id))
       : undefined
+  const unavailableLabel = isPadorca
+    ? t('components.onboarding.agentStep.noAvailable', 'No Available')
+    : t('components.onboarding.agentStep.notInstalled', 'Not installed')
   const fallbackRestLabel = openState
     ? t('auto.components.onboarding.AgentStep.hideAgents', 'Hide agents')
-    : t('auto.components.onboarding.AgentStep.showMoreAgents', 'Show {{count}} more agents →', {
-        count: moreCount,
-        defaultValue_one: 'Show {{count}} more agent →'
-      })
+    : isPadorca
+      ? unavailableLabel
+      : t('auto.components.onboarding.AgentStep.showMoreAgents', 'Show {{count}} more agents →', {
+          count: moreCount,
+          defaultValue_one: 'Show {{count}} more agent →'
+        })
   const useTerminal = (): void => onAgentSurfaceChange?.('terminal')
   const renderTile = (agent: AgentCatalogEntry, fromCollapsedSection: boolean) => (
     <AgentPickerButton
       key={agent.id}
       agent={agent}
       selected={selectedAgent === agent.id}
+      disabled={isPadorca && !availableDetected.has(agent.id)}
       detail={
-        !noChatAgents && chatMode && !opensAsChat(agent.id) ? opensInTerminalDetail(t) : undefined
+        !isPadorca && !noChatAgents && chatMode && !opensAsChat(agent.id)
+          ? opensInTerminalDetail(t)
+          : undefined
       }
       onClick={() => onSelect(agent.id, fromCollapsedSection)}
     />
@@ -339,11 +350,8 @@ export function AgentStep({
                 )}
                 {fallbackRest.length > 0 && (
                   <div className="space-y-3">
-                    {hasDetected && (
-                      <AgentSectionHeader
-                        label={t('components.onboarding.agentStep.notInstalled', 'Not installed')}
-                        count={fallbackRest.length}
-                      />
+                    {(hasDetected || isPadorca) && (
+                      <AgentSectionHeader label={unavailableLabel} count={fallbackRest.length} />
                     )}
                     <div className={agentGridClass}>
                       {fallbackRest.map((agent) => renderTile(agent, false))}
@@ -366,12 +374,9 @@ export function AgentStep({
                     )}
                     {fallbackRest.length > 0 && (
                       <div className="space-y-3">
-                        {hasDetected && (
+                        {(hasDetected || isPadorca) && (
                           <AgentSectionHeader
-                            label={t(
-                              'components.onboarding.agentStep.notInstalled',
-                              'Not installed'
-                            )}
+                            label={unavailableLabel}
                             count={fallbackRest.length}
                           />
                         )}

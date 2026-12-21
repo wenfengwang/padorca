@@ -10,6 +10,7 @@ import type { AgentOpensAs } from '../../../lib/agent-session/launch/native-chat
 import { SettingsSegmentedControl } from '../../settings/form-controls/SettingsFormControls'
 import { structuredChatUnavailableOnPlatform } from '../../../../../shared/agent-session/capabilities/structured-chat-platform-support'
 import { isWindowsDesktopClient } from '@/lib/files/os-open/windows-path-access'
+import { agentTerminalModeDisabledReason } from './agent-choice-route-hint'
 
 // The chat choice is this computer's, so the downloaded chat programs are too.
 const CHAT_HOST: RuntimeClientTarget = { kind: 'local' }
@@ -24,9 +25,10 @@ export function AgentOpensAsControl({
   disabled?: boolean
 }): React.JSX.Element {
   const t = useTranslate()
+  const terminalDisabledReason = agentTerminalModeDisabledReason(t)
   return (
     <SettingsSegmentedControl<'chat' | 'cli'>
-      value={opensAs.value}
+      value={terminalDisabledReason ? 'chat' : opensAs.value}
       onChange={opensAs.onChange}
       ariaLabel={t('settings.agents.defaultOpensAs', 'Open {{value0}} as', {
         value0: label
@@ -37,14 +39,16 @@ export function AgentOpensAsControl({
         {
           value: 'cli',
           label: t('settings.agents.defaultOpensAsCli', 'CLI'),
-          disabled: disabled || opensAs.cliMissing,
-          tooltip: opensAs.cliMissing
-            ? t(
-                'settings.agents.installCliForTerminal',
-                'Install the {{value0}} CLI to open it in a terminal.',
-                { value0: label }
-              )
-            : undefined
+          disabled: disabled || opensAs.cliMissing || !!terminalDisabledReason,
+          tooltip:
+            terminalDisabledReason ??
+            (opensAs.cliMissing
+              ? t(
+                  'settings.agents.installCliForTerminal',
+                  'Install the {{value0}} CLI to open it in a terminal.',
+                  { value0: label }
+                )
+              : undefined)
         }
       ]}
     />

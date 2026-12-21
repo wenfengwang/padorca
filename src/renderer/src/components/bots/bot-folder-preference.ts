@@ -1,8 +1,14 @@
+import { privateStorageName } from '@/web/padorca/session'
+
 export const BOT_FOLDER_KEY = 'orca.botSidebarFolders.v1'
+
+export function botFolderStorageKey(): string {
+  return privateStorageName(BOT_FOLDER_KEY)
+}
 
 export function hasBotFolderPreference(): boolean {
   try {
-    return localStorage.getItem(BOT_FOLDER_KEY) !== null
+    return localStorage.getItem(botFolderStorageKey()) !== null
   } catch {
     return false
   }
@@ -13,7 +19,7 @@ export function notifyBotFolders(): void {
   listeners.forEach((fn) => fn())
 }
 function changed(e: StorageEvent): void {
-  if (!e.key || e.key === BOT_FOLDER_KEY) {
+  if (!e.key || e.key === botFolderStorageKey()) {
     notifyBotFolders()
   }
 }

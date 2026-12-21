@@ -2,6 +2,9 @@ import { useCallback, useEffect, useState, type Dispatch, type SetStateAction } 
 import { LOCAL_EXECUTION_HOST_ID } from '../../../../shared/execution-host/execution-host'
 import type { GlobalSettings } from '../../../../shared/settings/global-settings-types'
 import type { TuiAgent } from '../../../../shared/agent-launch/catalog/tui-agent'
+import { isTuiAgent } from '../../../../shared/agent-launch/catalog/tui-agent-config'
+import { readHostStructuredAgentAvailability } from '@/runtime/native-chat/agent-catalogs/host-structured-agent-availability'
+import { isPadorca } from '@/web/padorca/mode'
 import { nativeChatPreferenceFor } from '../../../../shared/agent-launch/choices/structured-native-chat-launch-route'
 import {
   chatProviderAgents,
@@ -64,10 +67,28 @@ export function useChatAgentDetection() {
   const chatReady = useAppStoreWithHostStatuses((appState, statuses) => {
     const state = agentLaunchRouteStoreFor(appState, statuses)
     const context = resolveChatProgramContext(state, CHAT_HOST)
+    if (isPadorca) {
+      return readHostStructuredAgentAvailability(
+        context.executionHostId,
+        context.runtimeId,
+        context.pairingRevision
+      )
+    }
     return chatAgents
       .filter((agent) => readChatProgram(statuses, agent, context, nativeDetected) === 'available')
       .join(',')
   })
+  if (typeof chatReady !== 'string') {
+    const chatDetected =
+      chatReady.state === 'received'
+        ? [...chatReady.byAgent.values()].flatMap(({ agent, state, chatProgram }) =>
+            state === 'available' && chatProgram === 'available' && isTuiAgent(agent) ? [agent] : []
+          )
+        : chatReady.state === 'pending'
+          ? null
+          : []
+    return { chatAgents: chatDetected ?? [], chatDetected, refreshDetectedAgents }
+  }
   // Chat never runs in WSL, so only native installs count; null while detection is pending.
   const chatDetected =
     nativeDetected === null

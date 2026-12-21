@@ -6,7 +6,8 @@ import {
   ONBOARDING_STORAGE_KEY,
   SEARCH_DEFAULTS_STORAGE_KEY,
   SESSION_STORAGE_KEY,
-  UI_STORAGE_KEY
+  UI_STORAGE_KEY,
+  webStorage
 } from '../web-storage'
 
 /** Frozen on first read so later first-run writes cannot make a fresh browser look existing. */
@@ -32,7 +33,7 @@ const isFrozen = (value: string | null): boolean => value === 'existing' || valu
 
 function freezeCohort(key: string, existing: boolean): boolean {
   try {
-    window.localStorage.setItem(key, existing ? 'existing' : 'new')
+    webStorage.setItem(key, existing ? 'existing' : 'new')
     return true
   } catch {
     // Full or denied storage: readWebCohorts keeps the answer for this page and retries on the next read.
@@ -49,7 +50,7 @@ export function resetUnsavedWebCohortsForTests(): void {
 }
 
 function readWebCohorts(rawStoredSettings: string | null): WebCohorts {
-  const storage = window.localStorage
+  const storage = webStorage
   const frozen = storage.getItem(WEB_DEFAULTS_COHORT_STORAGE_KEY)
   const frozenRail = storage.getItem(WEB_APP_RAIL_COHORT_STORAGE_KEY)
   if (isFrozen(frozen) && isFrozen(frozenRail)) {

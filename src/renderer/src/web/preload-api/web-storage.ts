@@ -1,3 +1,11 @@
+import { privateStorageName } from '../padorca/session'
+
+export const webStorage = {
+  getItem: (key: string): string | null => window.localStorage.getItem(privateStorageName(key)),
+  setItem: (key: string, value: string): void =>
+    window.localStorage.setItem(privateStorageName(key), value)
+}
+
 export const SETTINGS_STORAGE_KEY = 'orca.web.settings.v1'
 
 export const UI_STORAGE_KEY = 'orca.web.ui.v1'
@@ -25,7 +33,7 @@ export function getBrowserPlatform(): NodeJS.Platform {
 }
 
 export function readJson<T>(key: string, fallback: T): T {
-  const raw = window.localStorage.getItem(key)
+  const raw = webStorage.getItem(key)
   if (!raw) {
     return cloneJson(fallback)
   }
@@ -37,7 +45,7 @@ export function readJson<T>(key: string, fallback: T): T {
 }
 
 export function writeJson<T>(key: string, value: T): void {
-  window.localStorage.setItem(key, JSON.stringify(value))
+  webStorage.setItem(key, JSON.stringify(value))
 }
 
 export function cloneJson<T>(value: T): T {

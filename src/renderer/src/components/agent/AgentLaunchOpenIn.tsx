@@ -1,5 +1,7 @@
 import { MessageSquare, SquareTerminal } from 'lucide-react'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { SettingsDisabledControlTooltip } from '@/components/settings/form-controls/SettingsDisabledControlTooltip'
+import { agentTerminalModeDisabledReason } from './launch-settings/agent-choice-route-hint'
 import { useTranslate } from '@/i18n/use-translate'
 import { chatUnavailableLabel, entrySetupLabel } from './launch-menu/agent-menu-row-presentation'
 import {
@@ -65,16 +67,26 @@ export function AgentLaunchOpenIn({
             }
           }}
         >
-          {(['chat', 'terminal'] as const).map((next) => (
-            <ToggleGroupItem key={next} value={next} disabled={!entry.surfaces.includes(next)}>
-              {next === 'chat' ? (
-                <MessageSquare className="size-3.5" />
-              ) : (
-                <SquareTerminal className="size-3.5" />
-              )}
-              {label(next)}
-            </ToggleGroupItem>
-          ))}
+          {(['chat', 'terminal'] as const).map((next) => {
+            const reason = next === 'terminal' ? agentTerminalModeDisabledReason(t) : undefined
+            return (
+              <SettingsDisabledControlTooltip key={next} reason={reason}>
+                <ToggleGroupItem
+                  value={next}
+                  disabled={!!reason || !entry.surfaces.includes(next)}
+                  aria-description={reason}
+                  className={reason ? 'w-full' : undefined}
+                >
+                  {next === 'chat' ? (
+                    <MessageSquare className="size-3.5" />
+                  ) : (
+                    <SquareTerminal className="size-3.5" />
+                  )}
+                  {label(next)}
+                </ToggleGroupItem>
+              </SettingsDisabledControlTooltip>
+            )
+          })}
         </ToggleGroup>
         {setupLabel ? (
           <span className="ml-auto truncate text-xs text-muted-foreground">{setupLabel}</span>

@@ -38,6 +38,7 @@ import {
   SETTINGS_STORAGE_KEY,
   UI_STORAGE_KEY,
   getBrowserPlatform,
+  webStorage,
   readJson,
   writeJson
 } from '../web-storage'
@@ -53,7 +54,7 @@ function migrateWebSearchKeybindings(): void {
     getWebKeybindingPlatform() === 'darwin'
       ? SEARCH_DEFAULTS_STORAGE_KEY
       : NON_MAC_SEARCH_DEFAULTS_STORAGE_KEY
-  const cohort = window.localStorage.getItem(storageKey)
+  const cohort = webStorage.getItem(storageKey)
   if (cohort === 'done' || cohort === 'legacy') {
     legacySearchDefaults = cohort === 'legacy'
     return
@@ -66,8 +67,8 @@ function migrateWebSearchKeybindings(): void {
     SESSION_STORAGE_KEY,
     ONBOARDING_STORAGE_KEY,
     GITHUB_CACHE_STORAGE_KEY
-  ].some((key) => window.localStorage.getItem(key) !== null)
-  window.localStorage.setItem(storageKey, legacySearchDefaults ? 'legacy' : 'done')
+  ].some((key) => webStorage.getItem(key) !== null)
+  webStorage.setItem(storageKey, legacySearchDefaults ? 'legacy' : 'done')
 }
 
 function getWebDefaultOverrides(): KeybindingOverrides {
@@ -133,7 +134,7 @@ export function getWebKeybindingSnapshot(): KeybindingFileSnapshot {
   return {
     path: 'Browser local storage',
     platform,
-    exists: window.localStorage.getItem(KEYBINDINGS_STORAGE_KEY) !== null,
+    exists: webStorage.getItem(KEYBINDINGS_STORAGE_KEY) !== null,
     overrides,
     floatingWorkspaceShortcutsActive: false,
     generation: webSnapshotGeneration,

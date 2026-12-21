@@ -1,6 +1,8 @@
 import { Info, MessagesSquare, SquareTerminal } from 'lucide-react'
 import { Trans } from 'react-i18next'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
+import { SettingsDisabledControlTooltip } from '@/components/settings/form-controls/SettingsDisabledControlTooltip'
+import { agentTerminalModeDisabledReason } from '@/components/agent/launch-settings/agent-choice-route-hint'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/class-names'
@@ -64,11 +66,22 @@ export function AgentSurfaceModeRow({
           }
         }}
       >
-        {(['chat', 'terminal'] as const).map((option) => (
-          <RadioGroupItem key={option} value={option} variant="pill">
-            <AgentSurfaceLabel surface={option} />
-          </RadioGroupItem>
-        ))}
+        {(['chat', 'terminal'] as const).map((option) => {
+          const reason = option === 'terminal' ? agentTerminalModeDisabledReason(t) : undefined
+          return (
+            <SettingsDisabledControlTooltip key={option} reason={reason}>
+              <RadioGroupItem
+                value={option}
+                variant="pill"
+                disabled={!!reason}
+                aria-description={reason}
+                className="disabled:pointer-events-none"
+              >
+                <AgentSurfaceLabel surface={option} />
+              </RadioGroupItem>
+            </SettingsDisabledControlTooltip>
+          )
+        })}
       </RadioGroup>
     </div>
   )
@@ -175,10 +188,10 @@ function terminalInsteadLabel(t: Translate = translate): string {
 /** Chat UI users can still start any agent's CLI from the + menu; the hover card shows how. */
 export function ChatModeTerminalTip() {
   const t = useTranslate()
-  const howLabel = t(
-    'components.onboarding.agentStep.terminalTipHow',
-    'Show how to start an agent in a terminal'
-  )
+  const terminalDisabledReason = agentTerminalModeDisabledReason(t)
+  const howLabel =
+    terminalDisabledReason ??
+    t('components.onboarding.agentStep.terminalTipHow', 'Show how to start an agent in a terminal')
   return (
     <div className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
       <span>
@@ -186,15 +199,17 @@ export function ChatModeTerminalTip() {
           i18n={i18n}
           defaults={
             // The browser client has no Chat UI launch switch; its default lives in the checklist.
-            isWebClientLocation()
-              ? t(
-                  'components.onboarding.agentStep.terminalTipWeb',
-                  'Switch back any time in <em>Settings → Onboarding checklist</em>. You can also start any agent in a terminal from the <em>+</em> menu.'
-                )
-              : t(
-                  'components.onboarding.agentStep.terminalTip',
-                  'Switch back any time in <em>Settings → Chat UI</em>. You can also start any agent in a terminal from the <em>+</em> menu.'
-                )
+            terminalDisabledReason
+              ? t('settings.chat.launch.chatDescription', 'New agents open in chat by default.')
+              : isWebClientLocation()
+                ? t(
+                    'components.onboarding.agentStep.terminalTipWeb',
+                    'Switch back any time in <em>Settings → Onboarding checklist</em>. You can also start any agent in a terminal from the <em>+</em> menu.'
+                  )
+                : t(
+                    'components.onboarding.agentStep.terminalTip',
+                    'Switch back any time in <em>Settings → Chat UI</em>. You can also start any agent in a terminal from the <em>+</em> menu.'
+                  )
           }
           components={emphasis}
         />
@@ -214,23 +229,25 @@ export function ChatModeTerminalTip() {
         <TooltipContent
           side="top"
           sideOffset={6}
-          variant="tab-preview"
-          showArrow={false}
+          variant={terminalDisabledReason ? 'default' : 'tab-preview'}
+          showArrow={!!terminalDisabledReason}
           className="z-[110] w-auto"
         >
-          <div className="flex flex-col gap-2.5">
-            <TerminalLaunchDemo />
-            <p className="max-w-[300px] text-xs leading-relaxed text-muted-foreground">
-              <Trans
-                i18n={i18n}
-                defaults={t(
-                  'components.onboarding.agentStep.terminalTipCaption',
-                  "Click <em>+</em> in the tab bar, then pick an agent marked <em>(CLI)</em>. If a chat agent's CLI is installed, hover its row and click the terminal icon to use the CLI."
-                )}
-                components={emphasis}
-              />
-            </p>
-          </div>
+          {terminalDisabledReason ?? (
+            <div className="flex flex-col gap-2.5">
+              <TerminalLaunchDemo />
+              <p className="max-w-[300px] text-xs leading-relaxed text-muted-foreground">
+                <Trans
+                  i18n={i18n}
+                  defaults={t(
+                    'components.onboarding.agentStep.terminalTipCaption',
+                    "Click <em>+</em> in the tab bar, then pick an agent marked <em>(CLI)</em>. If a chat agent's CLI is installed, hover its row and click the terminal icon to use the CLI."
+                  )}
+                  components={emphasis}
+                />
+              </p>
+            </div>
+          )}
         </TooltipContent>
       </Tooltip>
     </div>

@@ -1,5 +1,6 @@
 // Keep persistence thin; the draft store owns merge and lifecycle policy.
 
+import { privateStorageName } from '@/web/padorca/session'
 import {
   committedTransaction,
   indexedDbConnection,
@@ -17,11 +18,16 @@ const DRAFTS = 'drafts'
 export function createIndexedDbNativeChatComposerDraftStorage(
   factory: IDBFactory
 ): NativeChatComposerDraftStorage {
-  const database = indexedDbConnection(factory, DATABASE_NAME, DATABASE_VERSION, (db) => {
-    if (!db.objectStoreNames.contains(DRAFTS)) {
-      db.createObjectStore(DRAFTS)
+  const database = indexedDbConnection(
+    factory,
+    privateStorageName(DATABASE_NAME),
+    DATABASE_VERSION,
+    (db) => {
+      if (!db.objectStoreNames.contains(DRAFTS)) {
+        db.createObjectStore(DRAFTS)
+      }
     }
-  })
+  )
 
   const change = async (apply: (drafts: IDBObjectStore) => void): Promise<void> => {
     const transaction = (await database()).transaction(DRAFTS, 'readwrite')

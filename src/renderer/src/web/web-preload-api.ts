@@ -64,6 +64,8 @@ import { createWebWorkspaceSpaceApi } from './preload-api/workspaces/web-workspa
 import { createWebWorkspaceSessionApi } from './preload-api/workspaces/web-workspace-session-api'
 import { createWorktreesApi } from './preload-api/workspaces/web-worktrees-api'
 import { readStoredWebRuntimeEnvironment } from './pairing/web-runtime-environment'
+import { isPadorca } from './padorca/session'
+import { createPadorcaWorkspaceReads, type PadorcaWorkspaceReads } from './padorca/workspace-reads'
 
 export function installWebPreloadApi(): void {
   webRuntimeState.activeEnvironment = readStoredWebRuntimeEnvironment()
@@ -72,12 +74,16 @@ export function installWebPreloadApi(): void {
   window.api = withFallback(createWebPreloadApi(), []) as PreloadApi
 }
 
-function createWebPreloadApi(): Omit<Partial<PreloadApi>, 'settings' | 'plugins' | 'speech'> & {
+type PartialWebNamespaces = Partial<PadorcaWorkspaceReads> & {
   settings: Partial<PreloadApi['settings']>
   plugins: Partial<PreloadApi['plugins']>
   speech: Partial<PreloadApi['speech']>
-} {
+}
+
+function createWebPreloadApi(): Omit<Partial<PreloadApi>, keyof PartialWebNamespaces> &
+  PartialWebNamespaces {
   return {
+    ...(isPadorca ? createPadorcaWorkspaceReads() : {}),
     ...createWebAppApi(),
     ...createWebStarNagApi(),
     ...createWebPlatformApi(),

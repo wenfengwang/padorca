@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { getAgentCatalog } from '@/lib/agent-catalog/agent-catalog'
+import { isPadorca } from '@/web/padorca/mode'
 import { useAppStore } from '@/store/index'
 import { useAppStoreFields, useAppStoreKey } from '@/store/use-app-store-keys'
 import { selectOnboardingWorkspaceId } from './onboarding-workspace-selection'
@@ -151,6 +152,8 @@ export function useOnboardingFlow(
       setSelectedAgent
     })
 
+  const availableSelection =
+    isPadorca && selectedAgent && !chatDetected?.includes(selectedAgent) ? null : selectedAgent
   const detectedSet = useMemo(() => new Set(detectedAgentIds ?? []), [detectedAgentIds])
   const currentStep = STEPS[stepIndex]
   // Omit skipped steps so the stepper shows only reachable pages.
@@ -239,11 +242,10 @@ export function useOnboardingFlow(
     // Refresh PATH on mount; pre-hydration session-cache entries can falsely report no agents.
     // First-run setup is a user act: it may start the default WSL distro to find its agents.
     void refreshDetectedAgents(undefined, { wakeWslDistro: true }).then((ids) => {
-      if (selectedAgentRef.current !== null) {
+      if (isPadorca || selectedAgentRef.current !== null) {
         return
       }
-      const preferred = getAgentCatalog().find((agent) => ids.includes(agent.id))?.id ?? null
-      setSelectedAgent(preferred)
+      setSelectedAgent(getAgentCatalog().find((agent) => ids.includes(agent.id))?.id ?? null)
     })
   }, [refreshDetectedAgents])
 
@@ -256,7 +258,7 @@ export function useOnboardingFlow(
   const persistCurrentStep = usePersistCurrentStep({
     currentStepId: currentStep.id,
     agentSurface,
-    selectedAgent,
+    selectedAgent: availableSelection,
     agentInteractedRef,
     yoloPermissions,
     yoloPermissionsChosen,
@@ -286,7 +288,7 @@ export function useOnboardingFlow(
     onOnboardingChange,
     stepIndex,
     setStepIndex,
-    selectedAgent,
+    selectedAgent: availableSelection,
     agentSurface,
     themeLookBaseline,
     setTheme,
@@ -307,7 +309,7 @@ export function useOnboardingFlow(
     setAgentSurface,
     chatAgents,
     chatDetected,
-    selectedAgent,
+    selectedAgent: availableSelection,
     setSelectedAgent: setSelectedAgentInteractive,
     yoloPermissions,
     setYoloPermissions: setYoloPermissionsInteractive,

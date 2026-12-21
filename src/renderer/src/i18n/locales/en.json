@@ -1734,6 +1734,7 @@
       "defaultSurfaceChatDescription": "Rich messages, visuals and images.",
       "defaultSurfaceTerminal": "Terminal",
       "defaultSurfaceTerminalDescription": "Each agent’s own CLI.",
+      "padorcaTerminalModeUnsupported": "Padorca does not support Terminal mode.",
       "defaultSurfacePerAgent": "Choose per agent",
       "defaultSurfaceNowChat": "Agents now open as chats",
       "defaultSurfaceNowTerminal": "Agents now open in the terminal",
@@ -23078,6 +23079,7 @@
         "chatTip": "Want chat too? Turn it on any time in <em>Settings → Chat UI</em>.",
         "turnOnChat": "Turn on now",
         "opensInTerminal": "Opens in a terminal",
+        "noAvailable": "No Available",
         "notInstalled": "Not installed"
       },
       "agentSurface": {

@@ -7,6 +7,8 @@ import { PAIRING_INPUT_MAX_CHARACTERS } from '../../../../shared/remote-runtime/
 import type { DeviceScope } from '../../../../shared/remote-runtime/session-graph/runtime-session-contracts'
 import { classifyRuntimeHostRePair } from '../../../../shared/remote-runtime/host-status/runtime-host-pairing-identity'
 import type { StoredWebRuntimeEnvironment } from './web-runtime-environment'
+import { isAllowedRuntimeEndpoint, isPadorca } from '../padorca/session'
+import { publicKeyFromBase64 } from '../runtime/security/web-e2ee'
 
 type SavedServerIdentity = Pick<StoredWebRuntimeEnvironment, 'hostDescriptor'> & {
   endpoints: readonly Pick<
@@ -99,7 +101,7 @@ export function decideWebPairingStartup(args: {
   ) {
     return { kind: 'confirm-replace-saved-server', initialPairingInput }
   }
-  if (offer?.scope === 'runtime') {
+  if (offer?.scope === 'runtime' && isAllowedRuntimeEndpoint(offer.endpoint)) {
     return { kind: 'auto-save-runtime-offer', offer }
   }
   if (offer) {
@@ -146,6 +148,9 @@ function decodePairingPayload(base64url: string): WebPairingOffer | null {
     parsed.publicKeyB64.length === 0
   ) {
     return null
+  }
+  if (isPadorca) {
+    publicKeyFromBase64(parsed.publicKeyB64)
   }
   const scope = parseWebPairingScope(parsed.scope)
   const pairedDeviceId =

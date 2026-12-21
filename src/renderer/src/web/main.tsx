@@ -4,6 +4,8 @@ import { Suspense, useMemo, useState } from 'react'
 import { lazyWithRetry as lazy } from '@/app-shell/startup/lazy-with-retry'
 import ReactDOM from 'react-dom/client'
 import WebConnect from './pairing/WebConnect'
+import { isPadorca } from './padorca/session'
+import { PadorcaConnect } from './padorca/PadorcaConnect'
 import { RecoverableRenderErrorBoundary } from '../components/error-boundaries/RecoverableRenderErrorBoundary'
 import {
   clearPairingInputFromAddressBar,
@@ -78,6 +80,10 @@ function WebRoot(): React.JSX.Element {
     )
   }
 
+  return <WebApplication />
+}
+
+function WebApplication(): React.JSX.Element {
   installWebPreloadApi()
   return (
     <>
@@ -101,7 +107,13 @@ function WebRootBoundary(): React.JSX.Element {
         'Retry the web client or reconnect to the paired runtime.'
       )}
     >
-      <WebRoot />
+      {isPadorca ? (
+        <PadorcaConnect>
+          <WebApplication />
+        </PadorcaConnect>
+      ) : (
+        <WebRoot />
+      )}
     </RecoverableRenderErrorBoundary>
   )
 }

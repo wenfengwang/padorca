@@ -1,3 +1,5 @@
+import { accountStorageName } from '../../padorca/session'
+
 // Per-host private keys are non-extractable: origin scripts can sign but cannot export them.
 export type WebDeviceKeyRecord = {
   /** `${hostPublicKeyB64}|${environmentId}` */
@@ -30,7 +32,7 @@ export function createIndexedDbWebDeviceKeyStore(factory: IDBFactory): WebDevice
   let opened: Promise<IDBDatabase> | null = null
   const database = (): Promise<IDBDatabase> => {
     opened ??= new Promise((resolve, reject) => {
-      const request = factory.open(DB_NAME, 1)
+      const request = factory.open(accountStorageName(DB_NAME), 1)
       request.onupgradeneeded = () => {
         request.result.createObjectStore(STORE_NAME, { keyPath: 'id' })
       }

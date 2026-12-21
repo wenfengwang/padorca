@@ -11,6 +11,7 @@ import { verifyRemotePairingRuntimeStatus } from '../../../../../shared/remote-r
 import type { RuntimeRpcResponse } from '../../../../../shared/remote-runtime/rpc/runtime-rpc-envelope'
 import type { RuntimeStatus } from '../../../../../shared/remote-runtime/session-graph/runtime-session-contracts'
 import { parseWebPairingInput } from '../../pairing/web-pairing'
+import { isAllowedRuntimeEndpoint, rememberHostChoice } from '../../padorca/session'
 import { WebRuntimeClient } from '../../runtime/client/web-runtime-client'
 import { isWebRuntimeUnauthorizedError } from '../../runtime/client/web-runtime-client-error'
 import {
@@ -47,7 +48,7 @@ export function createRuntimeEnvironmentsApi(): PreloadApi['runtimeEnvironments'
     },
     addFromPairingCode: async ({ name, pairingCode }) => {
       const offer = parseWebPairingInput(pairingCode)
-      if (!offer) {
+      if (!offer || !isAllowedRuntimeEndpoint(offer.endpoint)) {
         throw new Error('Invalid Orca pairing code.')
       }
       const previousEnvironment = webRuntimeState.activeEnvironment
@@ -186,6 +187,7 @@ export function createRuntimeEnvironmentsApi(): PreloadApi['runtimeEnvironments'
     remove: async ({ selector }) => {
       const environment = resolveEnvironment(selector)
       if (webRuntimeState.activeEnvironment?.id === environment.id) {
+        rememberHostChoice('disconnected')
         removeActiveRuntimeEnvironment()
       }
       manuallyDisconnectedEnvironmentIds.delete(environment.id)
@@ -196,11 +198,13 @@ export function createRuntimeEnvironmentsApi(): PreloadApi['runtimeEnvironments'
       if (webRuntimeState.activeEnvironment?.id === environment.id) {
         manuallyDisconnectedEnvironmentIds.add(environment.id)
         disconnectActiveRuntimeEnvironment()
+        rememberHostChoice('disconnected')
       }
       return { disconnected: redactStoredWebRuntimeEnvironment(environment) }
     },
     connect: ({ selector, timeoutMs }) => {
       const environment = resolveEnvironment(selector)
+      rememberHostChoice('attempted')
       manuallyDisconnectedEnvironmentIds.delete(environment.id)
       closeActiveRuntimeClients()
       return callEnvironmentEnvelope<RuntimeStatus>(

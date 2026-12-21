@@ -1,0 +1,9 @@
+**
+!out/padorca/server.mjs
+!out/web/web-index.html
+!out/web/assets/**
+!out/web/cmaps/**
+!out/web/standard_fonts/**
+!out/web/wasm/**
+**/.*
+**/*.map

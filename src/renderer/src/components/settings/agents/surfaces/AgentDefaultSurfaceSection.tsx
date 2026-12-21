@@ -6,6 +6,9 @@ import type { GlobalSettings } from '../../../../../../shared/settings/global-se
 import type { AgentDefaultSurface } from '../../../../../../shared/native-chat/settings/native-chat-appearance-settings'
 import { normalizeAgentDefaultSurface } from '../../../../../../shared/native-chat/settings/native-chat-providers'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { agentTerminalModeDisabledReason } from '@/components/agent/launch-settings/agent-choice-route-hint'
+import { isPadorca } from '@/web/padorca/mode'
 import { useImmediateMutation } from '@/hooks/useImmediateMutation'
 import { useMountedRef } from '@/hooks/useMountedRef'
 import { useTranslate } from '@/i18n/use-translate'
@@ -56,6 +59,7 @@ function SurfaceTile({
   name,
   checked,
   pending,
+  disabledReason,
   title,
   description,
   preview,
@@ -65,6 +69,7 @@ function SurfaceTile({
   name: string
   checked: boolean
   pending: boolean
+  disabledReason?: string
   title: string
   description: string
   preview: ReactNode
@@ -72,21 +77,25 @@ function SurfaceTile({
   /** Saves even the checked tile, so a server's untouched default can be confirmed as a choice. */
   selectOnClick?: boolean
 }): JSX.Element {
-  return (
+  const tile = (
     <label
+      aria-disabled={disabledReason ? true : undefined}
       className={cn(
         'block min-w-0 cursor-pointer rounded-xl border p-2.5 pb-3.5 transition-[border-color,box-shadow,background-color] duration-150 motion-reduce:transition-none has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-[3px] has-[:focus-visible]:outline-ring',
         pending && 'cursor-wait opacity-60',
-        checked
-          ? 'border-foreground bg-card shadow-[0_0_0_1px_var(--foreground),0_4px_14px_rgb(0_0_0/0.08)]'
-          : 'group border-foreground/15 bg-card/60 hover:border-foreground/40 hover:bg-card'
+        disabledReason
+          ? 'cursor-not-allowed border-foreground/15 bg-card/60 opacity-50'
+          : checked
+            ? 'border-foreground bg-card shadow-[0_0_0_1px_var(--foreground),0_4px_14px_rgb(0_0_0/0.08)]'
+            : 'group border-foreground/15 bg-card/60 hover:border-foreground/40 hover:bg-card'
       )}
     >
       <input
         type="radio"
         name={name}
         checked={checked}
-        disabled={pending}
+        disabled={pending || !!disabledReason}
+        aria-description={disabledReason}
         onChange={selectOnClick ? () => {} : onSelect}
         onClick={selectOnClick ? onSelect : undefined}
         className="sr-only"
@@ -116,6 +125,17 @@ function SurfaceTile({
       </p>
     </label>
   )
+  if (!disabledReason) {
+    return tile
+  }
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{tile}</TooltipTrigger>
+      <TooltipContent side="top" sideOffset={4}>
+        {disabledReason}
+      </TooltipContent>
+    </Tooltip>
+  )
 }
 
 /** The picked host's default surface; on This computer, agents set on their own Installed row keep their choice. */
@@ -144,14 +164,20 @@ export function AgentDefaultSurfaceSection({
   })
   const onServer = hostScope.target.kind === 'environment'
   const serverReady = hostScope.available && hostSurface.setting.state === 'ready'
-  const pending = mutation.isPending('default-surface') || (onServer && !serverReady)
-  const surface = onServer
-    ? hostSurface.setting.state === 'ready'
-      ? hostSurface.setting.value
-      : null
-    : normalizeAgentDefaultSurface(settings.agentDefaultSurface)
+  const pending =
+    !isPadorca && (mutation.isPending('default-surface') || (onServer && !serverReady))
+  const surface = isPadorca
+    ? 'chat'
+    : onServer
+      ? hostSurface.setting.state === 'ready'
+        ? hostSurface.setting.value
+        : null
+      : normalizeAgentDefaultSurface(settings.agentDefaultSurface)
   const title = t('settings.agents.defaultSurfaceTitle', 'Open agents as')
   const choose = (next: AgentDefaultSurface): void => {
+    if (isPadorca) {
+      return
+    }
     if (onServer) {
       void hostSurface.update(next)
       return
@@ -189,7 +215,7 @@ export function AgentDefaultSurfaceSection({
           control={
             <Button
               variant={surface === 'chat' ? 'outline' : 'default'}
-              disabled={pending}
+              disabled={pending || isPadorca}
               onClick={() => choose(surface === 'chat' ? 'terminal' : 'chat')}
             >
               {surface === 'chat'
@@ -244,6 +270,7 @@ export function AgentDefaultSurfaceSection({
             name={name}
             pending={pending}
             checked={surface === 'terminal'}
+            disabledReason={agentTerminalModeDisabledReason(t)}
             title={t('settings.agents.defaultSurfaceTerminal', 'Terminal')}
             description={t(
               'settings.agents.defaultSurfaceTerminalDescription',

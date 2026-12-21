@@ -657,6 +657,7 @@
       "defaultSurfaceChatDescription": "富文本消息、可视化内容和图片",
       "defaultSurfaceTerminal": "终端",
       "defaultSurfaceTerminalDescription": "每个智能体自己的 CLI",
+      "padorcaTerminalModeUnsupported": "Padorca 不支持 Terminal 模式。",
       "defaultSurfacePerAgent": "按智能体选择",
       "defaultSurfaceNowChat": "智能体现在以聊天方式打开",
       "defaultSurfaceNowTerminal": "智能体现在在终端中打开",
@@ -24656,6 +24657,7 @@
         "chatTip": "也想用聊天？可随时在<em>设置 → 聊天界面</em>中开启",
         "turnOnChat": "立即开启",
         "opensInTerminal": "在终端中打开",
+        "noAvailable": "不可用",
         "notInstalled": "未安装"
       },
       "agentSurface": {

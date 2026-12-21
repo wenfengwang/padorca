@@ -31,6 +31,7 @@ import { normalizeDisabledTuiAgents } from '../../../../../shared/agent-launch/c
 import { normalizeUiLanguage } from '../../../../../shared/i18n/ui-language'
 import { migratePortugueseUiLanguageOnLoad } from '../../../../../shared/i18n/portuguese-ui-language-migration'
 import { normalizeNewTabMenuLayout } from '../../../../../shared/new-tab-menu/new-tab-menu-layout'
+import { isPadorca } from '../../padorca/mode'
 
 /** A browser-saved settings blob with each load-time migration applied. */
 export function migrateStoredWebSettings(
@@ -210,6 +211,12 @@ export function mergeSettings(
       (Object.hasOwn(updates, 'experimentalActivityCenter')
         ? updates.experimentalActivityCenter === true
         : base.experimentalActivityCenter === true)
+  }
+  if (isPadorca) {
+    merged.agentDefaultSurface = 'chat'
+    merged.nativeChatProviders = Object.fromEntries(
+      Object.entries(merged.nativeChatProviders ?? {}).filter(([, chat]) => chat === true)
+    )
   }
   return {
     ...merged,

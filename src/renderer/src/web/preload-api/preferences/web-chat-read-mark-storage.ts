@@ -16,7 +16,7 @@ import {
   stopWebChatReadMarkMoves
 } from '@/store/slices/agent-status/structured-sessions/chat-read-mark-aliases'
 import { isPlainPersistedRecord } from '@/store/slices/ui/ui-slice-hydration-sanitizers'
-import { UI_STORAGE_KEY, readJson, writeJson } from '../web-storage'
+import { UI_STORAGE_KEY, readJson, writeJson, webStorage } from '../web-storage'
 
 type WebChatReadMarkField = 'activityClearedAtByPaneKey' | 'manuallyUnreadTurnsByPaneKey'
 export type WebChatReadMarks = Pick<ChatReadMarks, WebChatReadMarkField>
@@ -34,7 +34,7 @@ function webChatReadMarkRecords(stored: Record<string, unknown>): WebChatReadMar
 }
 
 function readStoredWebUIForMove(): Record<string, unknown> {
-  const raw = window.localStorage.getItem(UI_STORAGE_KEY)
+  const raw = webStorage.getItem(UI_STORAGE_KEY)
   const stored: unknown = raw === null ? {} : JSON.parse(raw)
   if (
     !isPlainPersistedRecord(stored) ||

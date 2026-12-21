@@ -9,6 +9,14 @@ import {
 } from '../../../../shared/remote-runtime/host-status/runtime-host-descriptor'
 import { classifyRuntimeHostRePair } from '../../../../shared/remote-runtime/host-status/runtime-host-pairing-identity'
 import type { WebPairingOffer } from './web-pairing'
+import {
+  accountStorageName,
+  hasRuntimeAccess,
+  isAllowedRuntimeEnvironment,
+  isPadorca
+} from '../padorca/session'
+import { createWebRuntimeUnauthorizedError } from '../runtime/client/web-runtime-client-error'
+import { publicKeyFromBase64 } from '../runtime/security/web-e2ee'
 import { readWebDeviceKeySupport } from '../runtime/security/web-device-key-support'
 import { MIGRATED_DEVICE_TOKEN_PREFIX } from '../runtime/security/web-runtime-credential-source'
 import { createNonSecureContextUuid as createBrowserUuid } from '../../../../shared/identifiers/non-secure-context-uuid'
@@ -36,11 +44,21 @@ const ENVIRONMENT_STORAGE_KEY = 'orca.web.runtimeEnvironment.v1'
 // Why memory: a session-only pairing's code must not outlive the page (#17399).
 let sessionEnvironment: StoredWebRuntimeEnvironment | null = null
 
+export function hasStoredWebRuntimeEnvironment(): boolean {
+  return (
+    !!sessionEnvironment ||
+    window.localStorage.getItem(accountStorageName(ENVIRONMENT_STORAGE_KEY)) !== null
+  )
+}
+
 export function readStoredWebRuntimeEnvironment(): StoredWebRuntimeEnvironment | null {
-  if (sessionEnvironment) {
-    return sessionEnvironment
+  if (!hasRuntimeAccess()) {
+    return null
   }
-  const raw = window.localStorage.getItem(ENVIRONMENT_STORAGE_KEY)
+  if (sessionEnvironment) {
+    return isAllowedRuntimeEnvironment(sessionEnvironment) ? sessionEnvironment : null
+  }
+  const raw = window.localStorage.getItem(accountStorageName(ENVIRONMENT_STORAGE_KEY))
   if (!raw) {
     return null
   }
@@ -50,9 +68,17 @@ export function readStoredWebRuntimeEnvironment(): StoredWebRuntimeEnvironment |
       !parsed.id ||
       !parsed.name ||
       !Array.isArray(parsed.endpoints) ||
-      parsed.endpoints.length === 0
+      parsed.endpoints.length === 0 ||
+      !isAllowedRuntimeEnvironment(parsed)
     ) {
       return null
+    }
+    if (isPadorca) {
+      const [endpoint] = parsed.endpoints
+      if (!endpoint || typeof endpoint.deviceToken !== 'string' || !endpoint.deviceToken) {
+        return null
+      }
+      publicKeyFromBase64(endpoint.publicKeyB64)
     }
     const compatibleEnvironmentIds = Array.isArray(parsed.compatibleEnvironmentIds)
       ? parsed.compatibleEnvironmentIds.filter(
@@ -82,10 +108,13 @@ export function readStoredWebRuntimeEnvironment(): StoredWebRuntimeEnvironment |
 }
 
 export function saveStoredWebRuntimeEnvironment(environment: StoredWebRuntimeEnvironment): void {
+  if (!isAllowedRuntimeEnvironment(environment)) {
+    throw createWebRuntimeUnauthorizedError()
+  }
   if (environment.sessionOnly) {
     sessionEnvironment = environment
     // Why: a new session pairing replaces whatever older pairing (and its code) was stored.
-    window.localStorage.removeItem(ENVIRONMENT_STORAGE_KEY)
+    window.localStorage.removeItem(accountStorageName(ENVIRONMENT_STORAGE_KEY))
     return
   }
   sessionEnvironment = null
@@ -95,7 +124,7 @@ export function saveStoredWebRuntimeEnvironment(environment: StoredWebRuntimeEnv
     return
   }
   window.localStorage.setItem(
-    ENVIRONMENT_STORAGE_KEY,
+    accountStorageName(ENVIRONMENT_STORAGE_KEY),
     JSON.stringify(keepMigratedPlaceholders(environment, stored))
   )
 }
@@ -125,7 +154,7 @@ function pairingRevision(environment: StoredWebRuntimeEnvironment): number {
 
 export function clearStoredWebRuntimeEnvironment(): void {
   sessionEnvironment = null
-  window.localStorage.removeItem(ENVIRONMENT_STORAGE_KEY)
+  window.localStorage.removeItem(accountStorageName(ENVIRONMENT_STORAGE_KEY))
 }
 
 export function createStoredWebRuntimeEnvironment(args: {

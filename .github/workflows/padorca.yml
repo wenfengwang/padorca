@@ -1,0 +1,57 @@
+name: Padorca
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: padorca-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Padorca checks
+    if: github.repository == 'wenfengwang/padorca'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      ORCA_BACKGROUND_LAUNCH: '1'
+      BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+    steps:
+      - name: Include the PR merge parents or the entire push and its base
+        id: history
+        run: |
+          jq -r 'if .pull_request then 2 else (.commits | length) + 1 end | "depth=\(.)"' \
+            "$GITHUB_EVENT_PATH" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: ${{ steps.history.outputs.depth }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+          token: ''
+      - name: Install locked dependencies and link Bun
+        run: |
+          git merge-base --is-ancestor "$BASE_SHA" HEAD
+          test -s pnpm-lock.yaml
+          corepack enable pnpm
+          test "$(pnpm --version)" = 12.18.0
+          pnpm install --frozen-lockfile --ignore-scripts
+          git diff --exit-code HEAD -- package.json pnpm-lock.yaml pnpm-workspace.yaml
+          pnpm rebuild bun
+          test "$(pnpm exec bun --version)" = "$(<config/.bun-version)"
+      - name: Build Padorca
+        run: |
+          pnpm run build:padorca-web
+          test -s out/web/web-index.html
+          pnpm run build:padorca-server
+          test -s out/padorca/server.mjs
+          node --check out/padorca/server.mjs
+      - name: Check changes
+        run: pnpm run check:changed --base="$BASE_SHA"

@@ -27,11 +27,13 @@ export function AgentSectionHeader({
 export function AgentPickerButton({
   agent,
   selected,
+  disabled,
   detail,
   onClick
 }: {
   agent: AgentCatalogEntry
   selected: boolean
+  disabled?: boolean
   /** Muted second line, e.g. where the agent opens. */
   detail?: React.ReactNode
   onClick: () => void
@@ -40,11 +42,16 @@ export function AgentPickerButton({
     <button
       type="button"
       aria-pressed={selected}
+      disabled={disabled}
       title={agent.label}
       className={cn(
         'flex min-h-[54px] min-w-0 items-center gap-2.5 rounded-lg border px-3 py-2.5 text-left transition-colors',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-        selected ? 'border-foreground/60 bg-accent' : 'border-border hover:bg-accent/60'
+        disabled
+          ? 'cursor-not-allowed border-border opacity-50'
+          : selected
+            ? 'border-foreground/60 bg-accent'
+            : 'border-border hover:bg-accent/60'
       )}
       onClick={onClick}
     >

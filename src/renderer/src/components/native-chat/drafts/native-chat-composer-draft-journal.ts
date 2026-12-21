@@ -1,5 +1,6 @@
 // Journal unconfirmed drafts synchronously on unload; journal returned additions immediately because crashes skip unload and their source is deleted.
 
+import { privateStorageName } from '@/web/padorca/session'
 import type { UnconfirmedDraftChange } from './native-chat-composer-draft-memory'
 import {
   withNativeChatComposerDraftAddition,
@@ -76,7 +77,7 @@ function parseEntry(entry: unknown): JournalEntry[] {
 
 function readEntries(): JournalEntry[] {
   try {
-    const raw = localStorage.getItem(JOURNAL_KEY)
+    const raw = localStorage.getItem(privateStorageName(JOURNAL_KEY))
     const entries: unknown = raw === null ? [] : JSON.parse(raw)
     return Array.isArray(entries) ? entries.flatMap(parseEntry) : []
   } catch {
@@ -87,9 +88,9 @@ function readEntries(): JournalEntry[] {
 function writeEntries(entries: readonly JournalEntry[]): boolean {
   try {
     if (entries.length === 0) {
-      localStorage.removeItem(JOURNAL_KEY)
+      localStorage.removeItem(privateStorageName(JOURNAL_KEY))
     } else {
-      localStorage.setItem(JOURNAL_KEY, JSON.stringify(entries))
+      localStorage.setItem(privateStorageName(JOURNAL_KEY), JSON.stringify(entries))
     }
     return true
   } catch {
@@ -190,7 +191,7 @@ export function journalNativeChatComposerDraftAddition(
 /** Any window’s newer confirmed write prunes older entries so replay cannot resurrect sent or replaced drafts. */
 export function pruneNativeChatComposerDraftJournal(scopeKey: string, confirmedAt: number): void {
   try {
-    if (localStorage.getItem(JOURNAL_KEY) === null) {
+    if (localStorage.getItem(privateStorageName(JOURNAL_KEY)) === null) {
       return
     }
   } catch {

@@ -1,6 +1,7 @@
 // Persist whole memory records, journal unconfirmed changes on unload, and adopt other windows’ confirmed writes.
 
 import { basename } from '@/lib/path'
+import { privateStorageName } from '@/web/padorca/session'
 import { isNativeChatKeptPastePath } from '../paste/native-chat-image-paste'
 import { isNativeChatPastedImagePath } from '../../../../../shared/native-chat/attachments/native-chat-image-label'
 import { isAgentSessionAttachmentStorePath } from '../../../../../shared/agent-session/agent-session-attachments'
@@ -33,7 +34,6 @@ import {
 } from './native-chat-composer-draft-storage'
 
 const PERSIST_DEBOUNCE_MS = 250
-const CHANNEL_NAME = 'orca-native-chat-composer-drafts'
 
 let flushTimer: ReturnType<typeof setTimeout> | null = null
 let flushOnHideInstalled = false
@@ -291,7 +291,7 @@ export function installNativeChatComposerDraftBroadcast(): void {
   if (channel || typeof BroadcastChannel === 'undefined') {
     return
   }
-  channel = new BroadcastChannel(CHANNEL_NAME)
+  channel = new BroadcastChannel(privateStorageName('orca-native-chat-composer-drafts'))
   channel.onmessage = (event) => adoptForeignChange(event.data)
   // Why: Node's channel (unit tests) would otherwise keep the process alive.
   if ('unref' in channel && typeof channel.unref === 'function') {

@@ -20,8 +20,9 @@ import {
 import { zcodePlanSiteOwner, settingsForZcodePlanSiteOwner } from './web-zcode-plan-site'
 import * as cardPreferences from '../workspaces/web-worktree-card-style-sync'
 import { seedBrowserCohortDefaults } from './web-defaults-cohort'
-import { SETTINGS_STORAGE_KEY, UI_STORAGE_KEY, readJson, writeJson } from '../web-storage'
+import * as storage from '../web-storage'
 
+const { SETTINGS_STORAGE_KEY, UI_STORAGE_KEY, readJson, writeJson, webStorage } = storage
 let skillsPageOwner: string | null = null
 
 export type WebSettingsApi = NonNullable<PreloadApi['settings']>
@@ -30,7 +31,7 @@ type SettingsResult = { settings: Partial<GlobalSettings> }
 export function getStoredSettings(): GlobalSettings {
   webRuntimeState.activeEnvironment ??= readStoredWebRuntimeEnvironment()
   const defaults = { ...getDefaultSettings('~'), artifactSharingEnabled: false } // Host grants it.
-  const rawStoredSettings = window.localStorage.getItem(SETTINGS_STORAGE_KEY)
+  const rawStoredSettings = webStorage.getItem(SETTINGS_STORAGE_KEY)
   const hasStoredSettings = prefNorm.isStoredSettingsObject(rawStoredSettings)
   const stored = readJson<Partial<GlobalSettings>>(SETTINGS_STORAGE_KEY, {})
   const migratedStored = prefNorm.migrateStoredWebSettings(stored)

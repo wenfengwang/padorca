@@ -321,6 +321,9 @@ importers:
       '@noble/hashes':
         specifier: 1.8.2
         version: 1.8.2
+      '@paddockai/server':
+        specifier: file:config/vendor/paddockai/paddockai-server-0.1.0.tgz
+        version: file:config/vendor/paddockai/paddockai-server-0.1.0.tgz
       '@pierre/diffs':
         specifier: 1.7.3
         version: 1.7.3(@shikijs/themes@4.6.1)(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(@types/react@19.3.3)(react@19.3.1))(react@19.3.1)
@@ -531,6 +534,9 @@ importers:
       i18next-cli:
         specifier: 1.74.2
         version: 1.74.2(patch_hash=2ee32eef742615cd133e1a6940f027deb3723a8430bb7953bba3a6769b0aac47)(@types/node@24.19.5)(@types/react@19.3.3)(react-dom@19.3.1(@types/react@19.3.3)(react@19.3.1))(react@19.3.1)(typescript@7.0.2)
+      jose:
+        specifier: 6.2.3
+        version: 6.2.3
       katex:
         specifier: 0.18.10
         version: 0.18.10
@@ -2377,6 +2383,10 @@ packages:
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [x64]
     os: [win32]
+
+  '@paddockai/server@file:config/vendor/paddockai/paddockai-server-0.1.0.tgz':
+    resolution: {integrity: sha512-gojIi/NzLUDQRu+UQsxPz+vj6pdeSP3QsE0o50O9kaxfWzrGuB7q1Au+wjDksDCEFNdc4LkXOUQxjgn2FwUHZw==, tarball: file:config/vendor/paddockai/paddockai-server-0.1.0.tgz}
+    version: 0.1.0
 
   '@parcel/watcher-android-arm64@2.6.0':
     resolution: {integrity: sha512-trgpLSCKRC/huFjXX/Smh+0sWe4+YtKfktIToiMl59ghz7z+qkH6kMvNnUbLyRs9N11t8l4svSCs1+5B3rOAhA==}
@@ -9214,6 +9224,8 @@ snapshots:
 
   '@oxlint/binding-win32-x64-msvc@1.97.0':
     optional: true
+
+  '@paddockai/server@file:config/vendor/paddockai/paddockai-server-0.1.0.tgz': {}
 
   '@parcel/watcher-android-arm64@2.6.0':
     optional: true

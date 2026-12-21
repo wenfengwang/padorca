@@ -14,6 +14,7 @@ import type { WebRuntimeAuthPlan } from '../security/web-runtime-credential-sour
 import { WebRuntimeConnectionTimers } from './web-runtime-connection-timers'
 import type { PairedE2EEClientHandshake } from '../../../../../shared/remote-runtime/e2ee/paired-e2ee-client-handshake'
 import { withWebClientUpgradeMarker } from '../../../../../shared/remote-runtime/pairing/web-origin-security'
+import { isAllowedRuntimeEndpoint } from '../../padorca/session'
 import type { WebRuntimeTransportSubscription } from './web-runtime-subscription-contract'
 import { WebRuntimeSubscriptionRegistry } from './web-runtime-subscription-registry'
 import { WebRuntimeRequestRegistry } from './web-runtime-request-registry'
@@ -203,6 +204,10 @@ export class WebRuntimeConnectionTransport {
   }
 
   private openSocket(plan: WebRuntimeAuthPlan): void {
+    if (!isAllowedRuntimeEndpoint(this.connection.endpoint)) {
+      this.setState('auth-failed')
+      return
+    }
     let socket: WebSocket
     try {
       this.lifecycle.assertCurrent?.()
