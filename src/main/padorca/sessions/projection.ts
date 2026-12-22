@@ -67,9 +67,10 @@ export function lifecycle(
     case 'interrupted':
     case 'killed':
       return { ...base, state: 'interrupted' }
-    default:
-      return { ...base, state: 'unverifiable' }
+    case 'unknown':
+      break
   }
+  return { ...base, state: 'unverifiable' }
 }
 
 export function latestTurn(session: Session): AgentSessionLatestTurn | null {
@@ -156,9 +157,14 @@ function bodyOf(item: Item): AgentJournalItemBody | null {
       return questionBody(item)
     case 'error':
       return { kind: 'status', text: item.message || item.errorType }
-    default:
-      return null
+    case 'compaction':
+    case 'harness_fact':
+    case 'plan':
+    case 'task':
+    case 'thread':
+      break
   }
+  return null
 }
 
 function clientMessageId(ctx: RuntimeContext, nativeId: string, item: InputItem): string {

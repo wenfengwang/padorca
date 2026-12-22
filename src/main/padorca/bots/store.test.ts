@@ -31,7 +31,7 @@ function context(fetch: typeof globalThis.fetch = async () => Response.error()):
 }
 
 function addBot(ctx: RuntimeContext, name: string) {
-  const draft = newBotRecord({ name, agent: 'codex' }, Date.now())
+  const draft = newBotRecord({ name, agent: 'codex' }, Date.parse('2026-01-01T00:00:00Z'))
   return insertBot(ctx, draft, async () => ({
     ...draft,
     folder: 'owl',

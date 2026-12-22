@@ -6,6 +6,8 @@ import {
 } from '@/runtime/native-chat/agent-catalogs/use-host-structured-agent'
 import type { StructuredAgentSessionOptionsArgs } from './structured-agent-session-options-contract'
 import { toast } from 'sonner'
+import { isPadorca } from '@/web/padorca/mode'
+import { padorcaPermissionSnapshot } from './padorca-permission-snapshot'
 import { useCallback, useLayoutEffect, useMemo, useRef } from 'react'
 import { useAppStore } from '@/store/index'
 import { isAgentCliUpdateAgent } from '../../../../../../../shared/agent-launch/installation/agent-cli-update'
@@ -83,17 +85,29 @@ export function useStructuredAgentSessionOptions(args: StructuredAgentSessionOpt
   const lockSnapshotRef = useRef(
     (snapshot: ReturnType<typeof structuredAgentSessionOptionSnapshot>) => snapshot
   )
-  const lockSnapshot = (snapshot: ReturnType<typeof structuredAgentSessionOptionSnapshot>) =>
-    !acceptsPicks ? lockedStructuredAgentSessionOptionSnapshot(snapshot) : snapshot
+  const lockSnapshot = (
+    snapshot: ReturnType<typeof structuredAgentSessionOptionSnapshot>,
+    state: typeof optionState
+  ) => {
+    const options = isPadorca
+      ? padorcaPermissionSnapshot(
+          snapshot,
+          state,
+          transportEnabled,
+          controller.isPending('permissionMode')
+        )
+      : snapshot
+    return !acceptsPicks ? lockedStructuredAgentSessionOptionSnapshot(options) : options
+  }
   useLayoutEffect(() => {
     interactionReadyRef.current = acceptsPicks
-    lockSnapshotRef.current = lockSnapshot
+    lockSnapshotRef.current = (snapshot) => lockSnapshot(snapshot, optionStateRef.current)
   })
   const renderedView = optionView(optionState, launchSeedOptions, launch?.explicitOptions)
   const optionSnapshot = structuredAgentSessionOptionAvailability({
     controller,
     view: renderedView,
-    snapshot: lockSnapshot(structuredAgentSessionShownSnapshot(renderedView)),
+    snapshot: lockSnapshot(structuredAgentSessionShownSnapshot(renderedView), optionState),
     ready: acceptsPicks,
     providerStarting,
     isCurrentContext

@@ -13,11 +13,19 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useTranslate } from '@/i18n/use-translate'
 import { useUiLanguageRevision } from '@/i18n/use-ui-language-revision'
+import { isPadorca } from '@/web/padorca/mode'
+import {
+  padorcaPermissionDescription,
+  permissionReportLabel,
+  unknownPermissionLabel,
+  unsupportedPermissionLabel,
+  workspaceLabel
+} from '@/web/padorca/permission-copy'
 import {
   AGENT_CHAT_PERMISSION_MODE_OPTION_ID,
   isAgentChatPermissionChoice,
   isAgentChatPermissionMode,
-  type AgentChatPermissionMode
+  type AgentChatPermissionChoice
 } from '../../../../../../../shared/agent-launch/permissions/agent-chat-permission-mode'
 import {
   agentChatPermissionModes,
@@ -39,13 +47,15 @@ import { runSessionOptionSurfaceCall } from './native-chat-session-option-surfac
 import { PermissionChoiceRadioItem } from './PermissionChoiceRadioItem'
 
 export function NativeChatPermissionModeName(props: {
-  mode: AgentChatPermissionMode
+  mode: AgentChatPermissionChoice
   truncate?: boolean
   label?: string
 }): React.JSX.Element {
   const t = useTranslate()
-  const Icon = NATIVE_CHAT_PERMISSION_MODE_ICONS[props.mode]
-  const label = props.label ?? nativeChatPermissionModeLabel(props.mode, t)
+  const Icon = props.mode === 'own' ? Settings2 : NATIVE_CHAT_PERMISSION_MODE_ICONS[props.mode]
+  const label =
+    props.label ??
+    (props.mode === 'own' ? workspaceLabel(t) : nativeChatPermissionModeLabel(props.mode, t))
   const body = (
     <>
       <Icon className="size-3.5 shrink-0" aria-hidden />
@@ -81,7 +91,11 @@ export function NativeChatPermissionModeItems({
         <PermissionChoiceRadioItem
           key={mode}
           value={mode}
-          description={nativeChatPermissionModeDescription(mode, agent, t)}
+          description={
+            mode === 'own'
+              ? padorcaPermissionDescription(mode, agent, t)
+              : nativeChatPermissionModeDescription(mode, agent, t)
+          }
           disabled={disabled}
           onSelect={() => onSelect(mode)}
         >
@@ -96,7 +110,7 @@ export type NativeChatPermissionModePickerProps = {
   current: string | undefined
   /** The mode the agent reports running in when `current` is Own. */
   reported?: string
-  modes: readonly AgentChatPermissionMode[]
+  modes: readonly AgentChatPermissionChoice[]
   /** Whose descriptions to show; absent describes every agent's. */
   agent?: string | null
   disabled?: boolean
@@ -104,7 +118,7 @@ export type NativeChatPermissionModePickerProps = {
   /** `icon` is the composer pill: the mode's neutral icon alone, named by its tooltip. */
   appearance?: 'icon' | 'compact' | 'form'
   activeValue?: string
-  onSelect: (mode: AgentChatPermissionMode) => void
+  onSelect: (mode: AgentChatPermissionChoice) => void
   /** A first choice that sets no mode; shown as current while `current` is absent. */
   inherit?: { label: string; description: string; onSelect: () => void }
 }
@@ -131,13 +145,11 @@ function NativeChatPermissionModePickerInner({
   const shown = own && isAgentChatPermissionMode(reported) ? reported : current
   const ownPlan = own && reported === 'plan'
   const settingsAgent = agentPermissionSettingsSourceName(agent)
-  const ownSettings = t(
-    'components.native-chat.composer.permissionAgentSettings',
-    '{{agent}} settings',
-    {
-      agent: settingsAgent
-    }
-  )
+  const ownSettings = isPadorca
+    ? workspaceLabel(t)
+    : t('components.native-chat.composer.permissionAgentSettings', '{{agent}} settings', {
+        agent: settingsAgent
+      })
   const selectedLabel = isAgentChatPermissionMode(shown)
     ? nativeChatPermissionModeLabel(shown, t)
     : ownPlan
@@ -151,13 +163,16 @@ function NativeChatPermissionModePickerInner({
     : activeValue === 'own'
       ? ownSettings
       : null
-  const label = activeLabel
-    ? t(
-        'components.native-chat.composer.permissionAppliesNextMessage',
-        '{{saved}} applies to your next message; currently using {{active}}',
-        { saved: selectedLabel, active: activeLabel }
-      )
-    : selectedLabel
+  const label =
+    isPadorca && currentLabel
+      ? currentLabel
+      : activeLabel
+        ? t(
+            'components.native-chat.composer.permissionAppliesNextMessage',
+            '{{saved}} applies to your next message; currently using {{active}}',
+            { saved: selectedLabel, active: activeLabel }
+          )
+        : selectedLabel
   // A reported mode is not an explicit pick, so its tooltip and name say where it comes from.
   const described =
     own && !activeLabel && (shown !== current || ownPlan)
@@ -167,11 +182,13 @@ function NativeChatPermissionModePickerInner({
           { mode: label, agent: settingsAgent }
         )
       : label
-  const hint = nativeChatPermissionSettingsHint({
-    current,
-    reported,
-    deferred: activeLabel !== null
-  })
+  const hint = isPadorca
+    ? null
+    : nativeChatPermissionSettingsHint({
+        current,
+        reported,
+        deferred: activeLabel !== null
+      })
   const hintLabel =
     hint === 'unnamed-report'
       ? t(
@@ -195,7 +212,7 @@ function NativeChatPermissionModePickerInner({
     <DropdownMenu>
       <Tooltip>
         <TooltipTrigger asChild>
-          <DropdownMenuTrigger asChild disabled={disabled}>
+          <DropdownMenuTrigger asChild disabled={!isPadorca && disabled}>
             <Button
               type="button"
               variant={appearance === 'form' ? 'outline' : 'ghost'}
@@ -297,13 +314,16 @@ export function NativeChatComposerPermissionPicker({
   surface,
   snapshot,
   agent,
-  switchAgent
+  switchAgent,
+  isWorking
 }: {
   surface: SessionOptionsSurface | null
   snapshot: readonly SessionOptionDescriptor[]
   agent?: string
   switchAgent?: string
+  isWorking?: boolean
 }): React.JSX.Element | null {
+  const t = useTranslate()
   const descriptor = snapshot.find((entry) => entry.id === AGENT_CHAT_PERMISSION_MODE_OPTION_ID)
   const current = descriptor?.kind.type === 'select' ? descriptor.kind.currentValue : undefined
   if (!surface || !descriptor || descriptor.kind.type !== 'select') {
@@ -312,24 +332,47 @@ export function NativeChatComposerPermissionPicker({
   const switchSupport = switchAgent ? agentChatPermissionModes(switchAgent) : null
   const modes = descriptor.kind.choices
     .map((choice) => choice.value)
-    .filter(isAgentChatPermissionMode)
-    .filter((mode) => !switchSupport || switchSupport.modes.includes(mode))
+    .filter(isAgentChatPermissionChoice)
+    .filter((mode) =>
+      isPadorca
+        ? mode !== 'ask' && mode !== 'accept-edits'
+        : mode !== 'own' && (!switchSupport || switchSupport.modes.includes(mode))
+    )
   if (modes.length === 0) {
     return null
   }
+  let selected =
+    switchSupport && isAgentChatPermissionChoice(current)
+      ? savedChatPermissionMode(switchSupport, current)
+      : current
+  let currentLabel: string | undefined
+  if (isPadorca) {
+    const { choices, settingsAgent } = descriptor.kind
+    const active = choices.find((choice) => choice.value === descriptor.activeValue)
+    const saved = choices.find((choice) => choice.value === current)
+    selected = isWorking ? active?.value : current
+    if (settingsAgent === 'pi') {
+      currentLabel = padorcaPermissionDescription('full-access', settingsAgent, t)
+    } else if (isWorking && !active) {
+      currentLabel = unknownPermissionLabel(t)
+    } else if (!saved) {
+      currentLabel = unsupportedPermissionLabel(t)
+    } else if (descriptor.valueSource === 'unknown' || descriptor.valueSource === 'dispatched') {
+      currentLabel = permissionReportLabel(saved.label, active?.label ?? null, t)
+    }
+  }
   return (
     <NativeChatPermissionModePicker
-      current={
-        switchSupport && isAgentChatPermissionChoice(current)
-          ? savedChatPermissionMode(switchSupport, current)
-          : current
-      }
-      reported={switchSupport ? undefined : descriptor.kind.reportedValue}
+      current={selected}
+      currentLabel={currentLabel}
+      reported={switchSupport || isPadorca ? undefined : descriptor.kind.reportedValue}
       appearance="icon"
       modes={modes}
-      activeValue={descriptor.valueSource === 'dispatched' ? descriptor.activeValue : undefined}
+      activeValue={
+        !isPadorca && descriptor.valueSource === 'dispatched' ? descriptor.activeValue : undefined
+      }
       agent={agent ?? descriptor.kind.settingsAgent ?? null}
-      disabled={!descriptor.settable}
+      disabled={!descriptor.settable || (isPadorca && isWorking)}
       onSelect={(mode) => {
         // The report can match a new explicit pick while the chat still follows agent settings.
         runSessionOptionSurfaceCall(mode, NO_PENDING_MARK, () =>

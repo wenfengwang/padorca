@@ -4,6 +4,8 @@ import type { LucideIcon } from 'lucide-react'
 import { FilePenLine, Hand, ShieldAlert, ShieldCheck } from 'lucide-react'
 import { translate } from '@/i18n/i18n'
 import type { Translate } from '@/i18n/use-translate'
+import { isPadorca } from '@/web/padorca/mode'
+import { automaticReviewLabel, padorcaPermissionDescription } from '@/web/padorca/permission-copy'
 import {
   AGENT_CHAT_PERMISSION_MODE_ICON_NAMES,
   type AgentChatPermissionMode,
@@ -34,7 +36,9 @@ export function nativeChatPermissionModeLabel(
     case 'accept-edits':
       return t('components.native-chat.composer.permissionAcceptEdits', 'Accept edits')
     case 'auto':
-      return t('components.native-chat.composer.permissionAuto', 'Approve for me')
+      return isPadorca
+        ? automaticReviewLabel(t)
+        : t('components.native-chat.composer.permissionAuto', 'Approve for me')
     case 'full-access':
       return t('components.native-chat.composer.permissionFullAccess', 'Full access')
   }
@@ -46,6 +50,9 @@ export function nativeChatPermissionModeDescription(
   agent?: string | null,
   t: Translate = translate
 ): string {
+  if (isPadorca) {
+    return padorcaPermissionDescription(mode, agent, t)
+  }
   switch (mode) {
     case 'ask':
       if (agent !== 'claude') {

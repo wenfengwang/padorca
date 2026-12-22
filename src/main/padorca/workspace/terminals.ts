@@ -3,6 +3,7 @@ import { posix } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import type { Terminal } from '@paddockai/server'
 import { z } from 'zod'
+import { lazyZodSchema } from '../../../shared/schema/lazy-zod-schema'
 import type { RuntimeMobileSessionTerminalClientTab } from '../../../shared/remote-runtime/session-graph/runtime-mobile-session-tab-contracts'
 import { publishTabsChanged } from '../bootstrap/tab-changes'
 import { RuntimeError, type RuntimeContext } from '../context'
@@ -27,17 +28,21 @@ export function initTerminals(db: DatabaseSync): void {
   )`)
 }
 
-const terminalRow = z.object({
-  handle: z.string(),
-  tabId: z.string(),
-  leafId: z.string(),
-  worktreeId: z.string(),
-  title: z.string(),
-  cwd: z.string(),
-  createdAt: z.string()
-})
+const terminalRow = lazyZodSchema(() =>
+  z.object({
+    handle: z.string(),
+    tabId: z.string(),
+    leafId: z.string(),
+    worktreeId: z.string(),
+    title: z.string(),
+    cwd: z.string(),
+    createdAt: z.string()
+  })
+)
 export type Row = z.infer<typeof terminalRow>
-export const viewport = z.object({ cols: z.int().min(1).max(1024), rows: z.int().min(1).max(500) })
+export const viewport = lazyZodSchema(() =>
+  z.object({ cols: z.int().min(1).max(1024), rows: z.int().min(1).max(500) })
+)
 
 export function notFound(): never {
   throw new RuntimeError('terminal_not_found', 'Terminal not found on this agent.')

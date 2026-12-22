@@ -2,6 +2,8 @@ import { useEffect, useId, useRef } from 'react'
 import { toast } from 'sonner'
 import { getAgentLabel } from '@/lib/agent-catalog/agent-catalog'
 import { translate } from '@/i18n/i18n'
+import { isPadorca } from '@/web/padorca/mode'
+import { agentPermissionChoiceLabel } from '@/components/agent/launch-settings/agent-permission-choice-label'
 import { useTranslate } from '@/i18n/use-translate'
 import { useMountedRef } from '@/hooks/useMountedRef'
 import type {
@@ -14,7 +16,6 @@ import {
   type AgentPermissionChoice
 } from '../../../../../../shared/agent-launch/permissions/tui-agent-permission-choice'
 import type { TuiAgent } from '../../../../../../shared/agent-launch/catalog/tui-agent'
-import { nativeChatPermissionModeLabel } from '../../../native-chat/session/options/controls/native-chat-permission-mode-labels'
 
 type Permissions =
   | Pick<NonNullable<AgentLaunchSettings['agentPermission']>, 'default' | 'overrides'>
@@ -22,9 +23,9 @@ type Permissions =
 export type SelectPermissionOverrides = (current: Permissions) => TuiAgent[]
 
 function modeLabel(choice: AgentPermissionChoice): string {
-  return choice === 'own'
+  return choice === 'own' && !isPadorca
     ? translate('settings.agents.permissionEachOwn', "Each agent's own settings")
-    : nativeChatPermissionModeLabel(choice)
+    : agentPermissionChoiceLabel(choice, null)
 }
 
 export function useAgentPermissionOverrideNotice() {

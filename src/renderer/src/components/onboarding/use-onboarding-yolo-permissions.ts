@@ -1,7 +1,11 @@
 import { useCallback, useRef, useState } from 'react'
+import { isPadorca } from '@/web/padorca/mode'
 import type { GlobalSettings } from '../../../../shared/settings/global-settings-types'
 
 export function savedYoloPermissions(settings: GlobalSettings | null | undefined): boolean {
+  if (isPadorca) {
+    return settings?.agentPermissionDefault === 'full-access'
+  }
   const choice = settings?.agentPermissionDefault ?? 'full-access'
   return choice === 'full-access' || choice === 'auto'
 }

@@ -53,8 +53,8 @@ export function takeConnectionIntent(): ConnectionIntent {
     clearPairingInputFromAddressBar()
     return { link }
   }
-  const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming
-  if (navigation?.type !== 'navigate') {
+  const navigation = performance.getEntriesByType('navigation')[0]
+  if (!navigation || !('type' in navigation) || navigation.type !== 'navigate') {
     return 'restore'
   }
   if (pending === 'link') {

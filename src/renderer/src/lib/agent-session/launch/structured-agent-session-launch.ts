@@ -1,4 +1,6 @@
 import { useAppStore } from '@/store/index'
+import { isPadorca } from '@/web/padorca/mode'
+import { resolveAgentPermission } from '../../../../../shared/agent-launch/permissions/tui-agent-permission-choice'
 import { reserveStructuredLaunchSlot } from './structured-agent-session-launch-surface'
 import {
   createStructuredAgentSessionLaunchIntent,
@@ -193,6 +195,12 @@ function structuredAgentLaunchState(
   // A fork inherits its source's options.
   intent.explicitLaunchOptions =
     !options.forkFrom && options.launchOptions ? { ...options.launchOptions } : undefined
+  if (isPadorca && !options.forkFrom && (agent === 'claude' || agent === 'codex')) {
+    intent.explicitLaunchOptions = {
+      permissionMode: resolveAgentPermission(agent, useAppStore.getState().settings).choice,
+      ...intent.explicitLaunchOptions
+    }
+  }
   intent.forkRequiresInheritedOriginal = options.forkRequiresInheritedOriginal
   intent.beforeCreate = options.beforeCreate
   intent.createAfter = options.createAfter

@@ -1,16 +1,14 @@
 import type { DatabaseSync } from 'node:sqlite'
 import nacl from 'tweetnacl'
 import { z } from 'zod'
+import { lazyZodSchema } from '../../../shared/schema/lazy-zod-schema'
 import { PAIRING_OFFER_VERSION } from '../../../shared/remote-runtime/pairing/mobile-relay-pairing-offer'
 import { encodePairingOffer } from '../../../shared/remote-runtime/pairing/pairing'
 import type { E2EEChannelOptions } from '../../runtime/rpc/mobile/e2ee/e2ee-channel'
 import type { E2EEAuthenticatedDevice } from '../../runtime/rpc/server/mobile-e2ee-authenticated-device'
 import { mintTokenDevice } from '../../runtime/rpc/server/pairing/device-credential'
-import {
-  findPrincipalDevice,
-  findTokenDevice,
-  type DeviceEntry
-} from '../../runtime/rpc/server/pairing/device-entry'
+import { findPrincipalDevice, findTokenDevice } from '../../runtime/rpc/server/pairing/device-entry'
+import { normalizeLoadedDeviceRow } from '../../runtime/rpc/server/pairing/device-registry-row-validation'
 import { toAuthenticatedDevice } from '../../runtime/rpc/server/pairing/device-principal'
 import { withDeviceSighting } from '../../runtime/rpc/server/pairing/device-sighting'
 import {
@@ -28,14 +26,16 @@ export type RuntimePairing = Pick<
   'serverSecretKey' | 'resolveAuthenticatedDevice' | 'resolveAuthenticatedDeviceKey'
 > & { assertPaired(): void }
 
-const pairingInput = z.union([
-  z.strictObject({ agentId: z.string().refine(isAgentId) }),
-  z.strictObject({
-    initial: z.literal(true),
-    userId: z.string().regex(subjectPattern),
-    projectId: grantBody.shape.projectId
-  })
-])
+const pairingInput = lazyZodSchema(() =>
+  z.union([
+    z.strictObject({ agentId: z.string().refine(isAgentId) }),
+    z.strictObject({
+      initial: z.literal(true),
+      userId: z.string().regex(subjectPattern),
+      projectId: grantBody.shape.projectId
+    })
+  ])
+)
 const OFFER_TTL_MS = 10 * 60_000
 const unpaired = () => new RequestError(403, 'unpaired', 'Runtime pairing required.')
 export const runtimePath = (agentId: string) =>
@@ -74,7 +74,10 @@ export function createPairings(db: DatabaseSync, config: Config) {
     if (!row) {
       throw unpaired()
     }
-    const secret = storage.open<string>(row.sealed as Uint8Array)
+    const secret = storage.open(row.sealed)
+    if (typeof secret !== 'string') {
+      throw unpaired()
+    }
     return nacl.box.keyPair.fromSecretKey(Buffer.from(secret, 'base64'))
   }
 
@@ -142,7 +145,8 @@ export function createPairings(db: DatabaseSync, config: Config) {
         return null
       }
       const storage = sealer('pairing-device', grantKey, agentId, digest)
-      return { device: storage.open<DeviceEntry>(row.sealed as Uint8Array), storage }
+      const device = normalizeLoadedDeviceRow(storage.open(row.sealed))
+      return device ? { device, storage } : null
     }
 
     return {

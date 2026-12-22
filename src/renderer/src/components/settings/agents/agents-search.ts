@@ -1,3 +1,5 @@
+import { isPadorca } from '@/web/padorca/mode'
+import * as permissions from '@/web/padorca/permission-copy'
 import { getAgentSettingsRowId } from './agent-settings-navigation'
 import {
   getClaudeSubagentNavigationTitle,
@@ -244,10 +246,12 @@ const getAllAgentsPaneSearchEntries = createLocalizedCatalog(() => [
   {
     targetSectionId: AGENT_PERMISSIONS_SECTION_ID,
     title: translate('auto.components.settings.agents.search.788559d398', 'Agent permissions'),
-    description: translate(
-      'settings.agents.permissionsSearchDescription',
-      'Choose Approve for me, Full access, or each agent’s own permission settings.'
-    ),
+    description: isPadorca
+      ? permissions.permissionDefaultsDescription(translate)
+      : translate(
+          'settings.agents.permissionsSearchDescription',
+          'Choose Approve for me, Full access, or each agent’s own permission settings.'
+        ),
     keywords: [
       ...translateSearchKeyword('auto.components.settings.agents.search.permission', 'permission'),
       ...translateSearchKeyword(
@@ -256,7 +260,9 @@ const getAllAgentsPaneSearchEntries = createLocalizedCatalog(() => [
       ),
       ...translateSearchKeyword('auto.components.settings.agents.search.yolo', 'yolo'),
       ...translateSearchKeyword('auto.components.settings.agents.search.manual', 'manual'),
-      ...translateSearchKeyword('settings.agents.permissionEachOwn', "Each agent's own settings"),
+      ...(isPadorca
+        ? [permissions.workspaceLabel(translate), permissions.automaticReviewLabel(translate)]
+        : translateSearchKeyword('settings.agents.permissionEachOwn', "Each agent's own settings")),
       ...translateSearchKeyword('settings.agents.approveForMe', 'approve for me'),
       ...translateSearchKeyword(
         'components.native-chat.composer.permissionFullAccess',

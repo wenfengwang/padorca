@@ -22,6 +22,9 @@ import { SettingsHostScopeUnavailableNotice } from '../../host-scope/SettingsHos
 import type { SettingsHostScope } from '../../host-scope/settings-host-scope'
 import { runtimeTargetEnvironmentId } from '@/runtime/rpc/targets/runtime-client-target'
 import { useTranslate } from '@/i18n/use-translate'
+import { isPadorca } from '@/web/padorca/mode'
+import { AllAgentsPermissionSetting } from '../permissions/AllAgentsPermissionSetting'
+import { applyAgentPermissionOverrides } from '../../../../../../shared/agent-launch/permissions/tui-agent-permission-choice'
 import { callRuntimeRpc } from '@/runtime/rpc/calls/runtime-rpc-call'
 import {
   useAgentPermissionOverrideNotice,
@@ -46,8 +49,9 @@ export function AgentLaunchSettingsSection({
   )
   return (
     <section className="space-y-10">
-      {!environmentId ? (
+      {!environmentId || isPadorca ? (
         <LocalAgentLaunchSettings
+          permissionsOnly={isPadorca && Boolean(environmentId)}
           settings={settings}
           updateSettings={updateSettings}
           renderPermissions={renderPermissions}
@@ -72,8 +76,10 @@ export function AgentLaunchSettingsSection({
 function LocalAgentLaunchSettings({
   settings,
   updateSettings,
-  renderPermissions
+  renderPermissions,
+  permissionsOnly
 }: {
+  permissionsOnly: boolean
   settings: GlobalSettings
   updateSettings: (updates: Partial<GlobalSettings>) => void | Promise<void>
   renderPermissions: AgentPermissionsRenderer
@@ -129,6 +135,12 @@ function LocalAgentLaunchSettings({
     })
   const follow = (select: SelectPermissionOverrides) =>
     enqueue(async () => {
+      if (isPadorca) {
+        await write(undefined, (latest) =>
+          applyAgentPermissionOverrides(latest, select(permissions(latest)), 'default')
+        )
+        return
+      }
       let agent: TuiAgent | undefined
       let attempted = false
       try {
@@ -173,6 +185,14 @@ function LocalAgentLaunchSettings({
       wholeAgentEnvironmentUpdates(current, agent, requested, platform)
     )
 
+  if (permissionsOnly) {
+    return (
+      <AllAgentsPermissionSetting
+        choice={settings.agentPermissionDefault ?? 'own'}
+        onChange={(choice) => void mutate({ type: 'permission', choice }).catch(() => {})}
+      />
+    )
+  }
   return (
     <AgentLaunchSettingsCatalog
       settings={projectAgentLaunchSettings(settings, window.api.platform.get().platform)}

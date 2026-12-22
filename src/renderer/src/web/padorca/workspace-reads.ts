@@ -15,10 +15,13 @@ export function createPadorcaWorkspaceReads(): PadorcaWorkspaceReads {
   return {
     folderWorkspaces: {
       list: async () => {
-        const { result, hostId } = await callRuntimeResultWithOwner<{
+        const {
+          result: { folderWorkspaces },
+          hostId
+        } = await callRuntimeResultWithOwner<{
           folderWorkspaces: FolderWorkspace[]
         }>('folderWorkspace.list')
-        return result.folderWorkspaces.map((row) => ({ ...row, executionHostId: hostId }))
+        return folderWorkspaces.map((row) => ({ ...row, executionHostId: hostId }))
       },
       get: async (args) => {
         const { result, hostId } = await callRuntimeResultWithOwner<{

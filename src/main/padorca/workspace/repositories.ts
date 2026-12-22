@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { posix } from 'node:path'
 import { z } from 'zod'
+import { lazyZodSchema } from '../../../shared/schema/lazy-zod-schema'
 import { projectHostSetupProjectionFromRepos } from '../../../shared/project/host-setup/project-host-setup-projection'
 import { publishClientEvent, publishTabsChanged } from '../bootstrap/tab-changes'
 import { RuntimeError, type RuntimeCall, type RuntimeContext } from '../context'
@@ -35,13 +36,15 @@ import {
   verifyPaths
 } from './sandbox'
 
-const kind = z.enum(['git', 'folder']).optional()
-const name = z.string().trim().min(1).max(256)
-export const ref = z
-  .string()
-  .max(256)
-  .regex(/^[\p{L}\p{N}_][\p{L}\p{N}_./-]*$/u)
-  .refine((item) => !item.includes('..') && !item.includes('//'))
+const kind = lazyZodSchema(() => z.enum(['git', 'folder']).optional())
+const name = lazyZodSchema(() => z.string().trim().min(1).max(256))
+export const ref = lazyZodSchema(() =>
+  z
+    .string()
+    .max(256)
+    .regex(/^[\p{L}\p{N}_][\p{L}\p{N}_./-]*$/u)
+    .refine((item) => !item.includes('..') && !item.includes('//'))
+)
 
 async function gitAvailable(ctx: RuntimeContext): Promise<boolean> {
   try {

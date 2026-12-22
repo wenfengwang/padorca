@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { posix } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { z } from 'zod'
+import { lazyZodSchema } from '../../../shared/schema/lazy-zod-schema'
 import { parseWorktreeList } from '../../../shared/git/worktrees/git-worktree-porcelain-parser'
 import { DEFAULT_REPO_BADGE_COLOR } from '../../../shared/repository/appearance/repo-badge-color'
 import type { Repo, RepoKind } from '../../../shared/repository/repo-types'
@@ -43,27 +44,31 @@ export function initCatalog(db: DatabaseSync): void {
   `)
 }
 
-const registration = z.object({
-  id: z.string(),
-  cwd: z.string(),
-  kind: z.enum(['git', 'folder']),
-  displayName: z.string(),
-  addedAt: z.number()
-})
+const registration = lazyZodSchema(() =>
+  z.object({
+    id: z.string(),
+    cwd: z.string(),
+    kind: z.enum(['git', 'folder']),
+    displayName: z.string(),
+    addedAt: z.number()
+  })
+)
 
-export const metadata = z.object({
-  displayName: z.string().max(256).optional(),
-  comment: z.string().max(4096).optional(),
-  isPinned: z.boolean().optional(),
-  isUnread: z.boolean().optional(),
-  isArchived: z.boolean().optional(),
-  workspaceStatus: z.string().max(128).optional(),
-  manualOrder: z.number().optional(),
-  sortOrder: z.number().optional(),
-  lastActivityAt: z.number().optional(),
-  baseRef: z.string().max(256).optional(),
-  createdAt: z.number().optional()
-})
+export const metadata = lazyZodSchema(() =>
+  z.object({
+    displayName: z.string().max(256).optional(),
+    comment: z.string().max(4096).optional(),
+    isPinned: z.boolean().optional(),
+    isUnread: z.boolean().optional(),
+    isArchived: z.boolean().optional(),
+    workspaceStatus: z.string().max(128).optional(),
+    manualOrder: z.number().optional(),
+    sortOrder: z.number().optional(),
+    lastActivityAt: z.number().optional(),
+    baseRef: z.string().max(256).optional(),
+    createdAt: z.number().optional()
+  })
+)
 
 type Registration = z.infer<typeof registration>
 export type RegisteredRepo = Repo & { kind: RepoKind; cwd: string; root: string }
@@ -92,19 +97,12 @@ function saveRepo(
   displayName?: string
 ): RegisteredRepo {
   assertOrdinaryWorkspace(ctx, cwd)
+  const name = displayName || (cwd === '.' ? 'Workspace' : posix.basename(cwd))
   const row = ctx.db
     .prepare(`INSERT INTO padorca_repos(scope,id,cwd,kind,displayName,addedAt)
     VALUES(?,?,?,?,?,?) ON CONFLICT(scope,cwd) DO UPDATE SET kind=excluded.kind,
     displayName=COALESCE(?,padorca_repos.displayName) RETURNING *`)
-    .get(
-      scope(ctx),
-      randomUUID(),
-      cwd,
-      kind,
-      displayName || (cwd === '.' ? 'Workspace' : posix.basename(cwd)),
-      Date.now(),
-      displayName ?? null
-    )
+    .get(scope(ctx), randomUUID(), cwd, kind, name, Date.now(), displayName ?? null)
   return repoFromRow(root, parse(registration, row))
 }
 

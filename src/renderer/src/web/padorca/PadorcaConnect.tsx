@@ -23,7 +23,9 @@ export function PadorcaConnect({ children }: { children: React.JSX.Element }): R
     const controller = new AbortController()
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(90_000)])
     // StrictMode may restart this effect after the redirect marker and URL have been consumed.
-    intent.current ??= takeConnectionIntent()
+    if (intent.current === null) {
+      intent.current = takeConnectionIntent()
+    }
     void openConnection(intent.current, signal).then(
       (outcome) => {
         if (!controller.signal.aborted) {

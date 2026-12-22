@@ -22,6 +22,7 @@ import { botSession } from '../bots/store'
 import { RuntimeError, type RuntimeContext } from '../context'
 import {
   asUser,
+  canSetPermission,
   checked,
   conflict,
   nativeAgent,
@@ -143,9 +144,25 @@ export async function setOption(
   if (!Object.keys(patch).length) {
     return unsupported()
   }
+  if (patch.permissionMode) {
+    if (!canSetPermission(ctx, chat.nativeId, chat.session)) {
+      return unsupported()
+    }
+    const { running, queued, pendingQuestions } = chat.session.summary
+    if (running || queued || pendingQuestions.length) {
+      conflict()
+    }
+  }
   await requireWorkspace(ctx, chat.session)
   const idempotencyKey = messageId(ctx, chat.nativeId, envelope.clientOperationId, 'setOption')
-  await chat.handle.config.update(patch, { ...asUser(ctx), idempotencyKey })
+  const layers = await chat.handle.config.update(patch, { ...asUser(ctx), idempotencyKey })
+  if (
+    patch.permissionMode &&
+    (layers.session?.permissionMode !== patch.permissionMode ||
+      layers.merged.permissionMode !== patch.permissionMode)
+  ) {
+    conflict()
+  }
   return receipt(chat.session.id, params)
 }
 

@@ -1,5 +1,6 @@
 import type { WebSocket } from 'ws'
 import { z } from 'zod'
+import { lazyZodSchema } from '../../shared/schema/lazy-zod-schema'
 import {
   AGENT_SESSION_TEXT_APPEND_RUNTIME_CAPABILITY,
   AGENT_SESSION_TOOL_OUTPUT_APPEND_RUNTIME_CAPABILITY
@@ -16,7 +17,6 @@ import {
   type RemoteRuntimePreparedRequest
 } from '../../shared/remote-runtime/requests/remote-runtime-prepared-request-admission'
 import { parseRemoteRuntimeJsonText } from '../../shared/remote-runtime/requests/remote-runtime-request-frames'
-import type { RuntimeStatus } from '../../shared/remote-runtime/session-graph/runtime-session-contracts'
 import { StatusGetParams } from '../../shared/rpc-contract/host-management/status-params'
 import rpcMethods from '../runtime/rpc/callers/teammate-method-classes.json'
 import type { RpcFailure, RpcSuccess } from '../runtime/rpc/core'
@@ -56,13 +56,15 @@ const transportCapabilities = [
   AGENT_SESSION_TOOL_OUTPUT_APPEND_RUNTIME_CAPABILITY
 ]
 
-const request = z.strictObject({
-  id: z.string().min(1).max(256),
-  method: z.string().min(1).max(128),
-  deviceToken: z.unknown().optional(),
-  params: z.unknown().optional(),
-  orchestrationContractVersion: z.int().optional()
-})
+const request = lazyZodSchema(() =>
+  z.strictObject({
+    id: z.string().min(1).max(256),
+    method: z.string().min(1).max(128),
+    deviceToken: z.unknown().optional(),
+    params: z.unknown().optional(),
+    orchestrationContractVersion: z.int().optional()
+  })
+)
 
 type Pending = ActiveRequest & { preparedRequest: RemoteRuntimePreparedRequest | null }
 type Reply = (response: string) => void
@@ -143,11 +145,18 @@ export function serveRuntime(
           frame.streaming = true
         }
         if (method === 'status.get') {
-          const status = result as RuntimeStatus
+          if (
+            !result ||
+            typeof result !== 'object' ||
+            !('runtimeId' in result) ||
+            !('graphStatus' in result)
+          ) {
+            throw new Error('Invalid runtime status')
+          }
           frame.result =
             StatusGetParams.parse(params).probe === true
-              ? { runtimeId: status.runtimeId, graphStatus: status.graphStatus }
-              : { ...status, pairedDeviceId: device.deviceId }
+              ? { runtimeId: result.runtimeId, graphStatus: result.graphStatus }
+              : { ...result, pairedDeviceId: device.deviceId }
           return send(injectDeviceScope(JSON.stringify(frame), device.scope, transportCapabilities))
         }
         return send(JSON.stringify(frame))

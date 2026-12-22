@@ -1,4 +1,5 @@
 import { StructuredAgentSessionCreateUnknownOutcomeError } from './structured-agent-session-launch-errors'
+import { isPadorca } from '@/web/padorca/mode'
 import {
   structuredLaunchCompatibleOptions,
   structuredLaunchRequestedOptions
@@ -43,6 +44,16 @@ export function prepareStructuredLaunchCreateMessage(
   const { intent } = state
   if (intent.createPrepared) {
     return
+  }
+  if (
+    isPadorca &&
+    intent.explicitLaunchOptions?.permissionMode !== undefined &&
+    (!hostTakesExplicitOptions || !intent.createMessageSupport)
+  ) {
+    throw new StructuredAgentSessionCreateUnknownOutcomeError(
+      'The host could not confirm chat permission support.',
+      'runtime_unavailable'
+    )
   }
   if (!hostTakesExplicitOptions) {
     omitStructuredLaunchPermissionMode(state)

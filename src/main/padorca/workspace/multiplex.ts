@@ -1,5 +1,6 @@
 import type { TerminalConnection } from '@paddockai/server'
 import { z } from 'zod'
+import { lazyZodSchema } from '../../../shared/schema/lazy-zod-schema'
 import {
   TERMINAL_MULTIPLEX_MAX_ACTIVE_STREAMS_PER_CONNECTION,
   TERMINAL_MULTIPLEX_STREAM_LIMIT_ERROR
@@ -17,11 +18,13 @@ import { RuntimeError, type RuntimeStream } from '../context'
 import { invalid, params, parse, selector } from './sandbox'
 import { ownedTerminal, viewport } from './terminals'
 
-const subscribe = z.object({
-  streamId: z.int().positive().max(0xffffffff),
-  terminal: selector,
-  viewport: viewport.optional()
-})
+const subscribe = lazyZodSchema(() =>
+  z.object({
+    streamId: z.int().positive().max(0xffffffff),
+    terminal: selector,
+    viewport: viewport.optional()
+  })
+)
 
 type Slot = {
   stop: AbortController
@@ -177,7 +180,20 @@ export const multiplex: RuntimeStream = async (ctx, value, emit, onBinary) => {
       }
       case Op.Ack:
         break
-      default:
+      case Op.Output:
+      case Op.SnapshotStart:
+      case Op.SnapshotChunk:
+      case Op.SnapshotEnd:
+      case Op.Resized:
+      case Op.Error:
+      case Op.Subscribe:
+      case Op.Metadata:
+      case Op.OutputSpan:
+      case Op.SetOutputPaused:
+      case Op.WriteUnavailable:
+      case Op.InputAck:
+      case Op.PausedOutputDropped:
+      case Op.SetOutputCadence:
         invalid('Unsupported terminal frame.')
     }
   })

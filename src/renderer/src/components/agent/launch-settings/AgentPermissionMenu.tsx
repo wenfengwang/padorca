@@ -1,6 +1,8 @@
 // @protected-copy scope=file
 // What a permission choice does: a language pack must never misstate it.
 import { useTranslate } from '../../../i18n/use-translate'
+import { isPadorca } from '@/web/padorca/mode'
+import { padorcaPermissionChoices } from '@/web/padorca/permission-copy'
 import { cn } from '../../../lib/class-names'
 import { ChevronDown } from 'lucide-react'
 import { Button } from '../../ui/button'
@@ -38,8 +40,19 @@ export function AgentPermissionMenu({
   wrap?: boolean
   showInherited?: boolean
   rawValue?: string
-}): React.JSX.Element {
+}): React.JSX.Element | null {
   const t = useTranslate()
+  if (isPadorca) {
+    const choices = padorcaPermissionChoices(agentId)
+    if (!choices.length) {
+      return null
+    }
+    if (agentId === 'pi') {
+      permission = { ...permission, choice: 'full-access', choices, source: 'agent' }
+      disabled = true
+    }
+    rawValue = undefined
+  }
   const followAll = t('settings.agents.permissionSameAsAll', 'Same as all agents')
   const ownLabel = agentPermissionChoiceLabel('own', label, t)
   const ownShortLabel = t('settings.agents.permissionOwnShort', 'Own settings')

@@ -62,6 +62,7 @@ export type StructuredAgentSessionOptionState = AgentSessionChildPermissionField
   defaultsUnsent?: true
   /** The permission mode the host or launch last stated; null shows no picker. */
   permissionMode: string | null
+  permissionModeReadOnly?: true
   interactionModeSupported?: boolean
   reportedPermissionMode?: string | null
   permissionOwnSupported?: boolean | null
@@ -237,6 +238,7 @@ export function applyStructuredAgentSessionOptions(
         ? result.listedModelIds
         : undefined,
     permissionMode: result.current.permissionMode ?? null,
+    permissionModeReadOnly: result.current.permissionModeReadOnly,
     reportedPermissionMode: result.current.reportedPermissionMode
   }
 }

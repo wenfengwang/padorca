@@ -35835,6 +35835,25 @@
     }
   },
   "web": {
+    "padorca": {
+      "permissions": {
+        "workspace": "工作区",
+        "workspaceDescription": "只能在工作区内写入，不会请你审批。",
+        "auto": "自动审核",
+        "autoDescription": "智能体自动审核操作，不会请你审批。",
+        "fullAccessDescription": "可在工作区外写入、运行命令，不会请你审批。",
+        "pi": "Pi 仅支持完全访问。",
+        "defaults": "设置 Claude 和 Codex 新对话的默认权限。Pi 仅支持完全访问。",
+        "yolo": "允许 Claude 和 Codex 完全访问，包括在工作区外写入。仅在可信项目中使用。",
+        "yoloHint": "关闭时切换到工作区模式。单个智能体的设置优先。Pi 仅支持完全访问。",
+        "useWorkspace": "使用工作区模式",
+        "useWorkspaceForAgent": "为 {{agent}} 使用工作区模式",
+        "unknown": "当前权限未知",
+        "unsupported": "不支持，请重新选择权限模式",
+        "report": "上次报告：{{active}}。已选择：{{saved}}。",
+        "unconfirmed": "已选择：{{saved}}。当前权限未知。"
+      }
+    },
     "runtime": {
       "pairServerFirst": "请先将此网页客户端与 Orca 服务器配对。"
     }

@@ -12,6 +12,7 @@ import { useAgentLaunchFieldWrite } from './use-agent-launch-field-write'
 import { reconcileAgentChoiceArgs } from '../../../../../shared/agent-launch/choices/agent-choice-reconciliation'
 import type { TuiAgent } from '../../../../../shared/agent-launch/catalog/tui-agent'
 import { useTranslate } from '@/i18n/use-translate'
+import { isPadorca } from '@/web/padorca/mode'
 import type { RuntimeClientTarget } from '../../../../../shared/remote-runtime/host-catalog/runtime-client-target'
 import { AgentChoiceFields } from './AgentChoiceControls'
 import { useAgentSettingsModelCatalog } from './use-agent-settings-model-catalog'
@@ -125,10 +126,14 @@ export function AgentLaunchChoiceEditor({
               layout="row"
               disabled={pending}
               onOpenChange={onOpenChange}
-              permission={{
-                ...permission,
-                onSelect: (permissionMode) => commit({ permissionMode })
-              }}
+              permission={
+                isPadorca
+                  ? permission
+                  : {
+                      ...permission,
+                      onSelect: (permissionMode) => commit({ permissionMode })
+                    }
+              }
             />
           </div>
         ) : null}

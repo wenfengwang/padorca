@@ -23,7 +23,10 @@ import {
   YOLO_TUI_AGENT_ARGS,
   YOLO_TUI_AGENT_ENV
 } from '../../../../../shared/agent-launch/permissions/tui-agent-permissions'
-import { hasTypedAgentPermission } from '../../../../../shared/agent-launch/permissions/tui-agent-permission-choice'
+import {
+  hasTypedAgentPermission,
+  type AgentPermissionSettings
+} from '../../../../../shared/agent-launch/permissions/tui-agent-permission-choice'
 import { migrateAgentPermissionChoice } from '../../../../../shared/agent-launch/permissions/tui-agent-permission-lift'
 import { normalizeOsc52ClipboardDefaultOn } from '../../../../../shared/terminal/clipboard/osc52-clipboard-settings'
 import { normalizeTerminalCursorStyleDefault } from '../../../../../shared/terminal/appearance/terminal-cursor-style-settings'
@@ -32,16 +35,19 @@ import { normalizeUiLanguage } from '../../../../../shared/i18n/ui-language'
 import { migratePortugueseUiLanguageOnLoad } from '../../../../../shared/i18n/portuguese-ui-language-migration'
 import { normalizeNewTabMenuLayout } from '../../../../../shared/new-tab-menu/new-tab-menu-layout'
 import { isPadorca } from '../../padorca/mode'
+import { padorcaChatPermissions } from '../../padorca/permissions'
 
 /** A browser-saved settings blob with each load-time migration applied. */
 export function migrateStoredWebSettings(
-  stored: Partial<GlobalSettings> & RetiredWebSettings
+  stored: Partial<GlobalSettings> & StoredWebFields
 ): Partial<GlobalSettings> {
   const current = stripRetiredWebChatSettings(stored)
   return {
     ...current,
     ...carryChatUiChoices(stored),
-    ...migrateBrowserSavedAgentPermission(stored),
+    ...(isPadorca
+      ? padorcaChatPermissions(stored, stored.padorcaPermissions)
+      : migrateBrowserSavedAgentPermission(stored)),
     ...normalizeAutoRenameBranchFromWorkDefaultOn(stored),
     ...normalizeTerminalCursorStyleDefault(stored),
     ...normalizeOsc52ClipboardDefaultOn(stored),
@@ -57,6 +63,9 @@ export function stripRetiredWebChatSettings(
   settings: Partial<GlobalSettings>
 ): Partial<GlobalSettings> {
   const current = { ...settings }
+  if (isPadorca) {
+    Reflect.deleteProperty(current, 'padorcaPermissions')
+  }
   for (const key of [
     'experimentalNativeChat',
     'experimentalStructuredNativeChat',
@@ -95,7 +104,10 @@ export function stripBrowserLocalRuntimeSettings(
   return current
 }
 
-type RetiredWebSettings = { experimentalNativeChat?: unknown }
+type StoredWebFields = {
+  experimentalNativeChat?: unknown
+  padorcaPermissions?: AgentPermissionSettings
+}
 
 export function needsChatUiChoiceCarry(stored: Partial<GlobalSettings>): boolean {
   return (
@@ -105,10 +117,20 @@ export function needsChatUiChoiceCarry(stored: Partial<GlobalSettings>): boolean
 
 export function retainOriginalWebChatSetting(
   settings: Partial<GlobalSettings>,
-  rawOwner: Partial<GlobalSettings> & RetiredWebSettings
+  rawOwner: Partial<GlobalSettings> & StoredWebFields,
+  updates?: Partial<GlobalSettings>
 ) {
+  const chosePermission =
+    updates && ('agentPermissionDefault' in updates || 'agentPermissionOverrides' in updates)
   return {
     ...stripRetiredWebChatSettings(settings),
+    ...(isPadorca
+      ? {
+          padorcaPermissions: chosePermission
+            ? padorcaChatPermissions(rawOwner, settings)
+            : rawOwner.padorcaPermissions
+        }
+      : {}),
     ...(Object.hasOwn(rawOwner, 'experimentalNativeChat')
       ? { experimentalNativeChat: rawOwner.experimentalNativeChat }
       : {})
@@ -116,7 +138,7 @@ export function retainOriginalWebChatSetting(
 }
 
 /** Raw modern field presence ends carry; retained old data is never live intent again. */
-function carryChatUiChoices(stored: Partial<GlobalSettings> & RetiredWebSettings) {
+function carryChatUiChoices(stored: Partial<GlobalSettings> & StoredWebFields) {
   if (!needsChatUiChoiceCarry(stored)) {
     return {}
   }

@@ -1,6 +1,9 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { DatabaseSync } from 'node:sqlite'
+import { isUint8Array } from 'node:util/types'
+import { z } from 'zod'
+import { lazyZodSchema } from '../../../shared/schema/lazy-zod-schema'
 import type { Config } from './config'
 import { signedOut, type Grant, type Tokens } from './oauth'
 
@@ -8,6 +11,17 @@ type Login = { state: string; verifier: string }
 type Account = { userId: string; tokens: Tokens; grant: Grant | null }
 type Contents = { login: Login; account: Account }
 type Kind = keyof Contents
+
+const contents: { [K in Kind]: z.ZodType<Contents[K]> } = {
+  login: lazyZodSchema(() => z.object({ state: z.string(), verifier: z.string() })),
+  account: lazyZodSchema(() =>
+    z.object({
+      userId: z.string(),
+      tokens: z.object({ access: z.string(), refresh: z.string(), expiresAt: z.number() }),
+      grant: z.object({ id: z.string(), projectId: z.string() }).nullable()
+    })
+  )
+}
 
 export const randomId = () => randomBytes(32).toString('base64url')
 const digest = (token: string) => createHash('sha256').update(token).digest('hex')
@@ -34,7 +48,10 @@ export function createSealer(config: Config) {
           cipher.getAuthTag()
         ])
       },
-      open<T>(data: Uint8Array): T {
+      open(data: unknown): unknown {
+        if (!isUint8Array(data)) {
+          throw new Error('Invalid sealed data')
+        }
         const decipher = createDecipheriv('aes-256-gcm', config.key, data.subarray(0, 12))
         decipher.setAAD(aad)
         decipher.setAuthTag(data.subarray(-16))
@@ -42,7 +59,7 @@ export function createSealer(config: Config) {
           decipher.update(data.subarray(12, -16)),
           decipher.final()
         ]).toString()
-        return JSON.parse(text) as T
+        return JSON.parse(text)
       }
     }
   }
@@ -94,9 +111,9 @@ export function createStore(db: DatabaseSync, config: Config) {
       throw signedOut()
     }
     const expires = Number(row.expires)
-    const data = row.sealed as Uint8Array
     try {
-      return { expires, value: sealer(kind, id, expires).open<Contents[K]>(data) }
+      const data = sealer(kind, id, expires).open(row.sealed)
+      return { expires, value: contents[kind].parse(data) }
     } catch {
       throw signedOut()
     }

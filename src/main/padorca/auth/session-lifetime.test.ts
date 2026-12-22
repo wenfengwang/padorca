@@ -2,6 +2,7 @@ import { once } from 'node:events'
 import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { isUint8Array } from 'node:util/types'
 import { expect, test } from 'vitest'
 import { openDatabase } from './database'
 import { setup } from './session-lifetime.test-fixture'
@@ -224,10 +225,11 @@ test('opaque secure cookies and authenticated server-side storage never serve cr
   expect(cookies.join(';')).toMatch(
     /__Host-padorca_account=[\w-]{43}; Path=\/; Max-Age=\d+; HttpOnly; SameSite=Lax; Secure/
   )
-  const stored = Buffer.from(
-    db.prepare('SELECT sealed FROM padorca_auth').get()!.sealed as Uint8Array
-  )
-  expect(stored.toString()).not.toContain('private-')
+  const sealed = db.prepare('SELECT sealed FROM padorca_auth').get()?.sealed
+  if (!isUint8Array(sealed)) {
+    throw new Error('Expected a sealed account blob')
+  }
+  expect(Buffer.from(sealed).toString()).not.toContain('private-')
   db.prepare('UPDATE padorca_auth SET expires = expires + 1000').run()
   expect((await send('/api/account', session)).status).toBe(401)
   expect((await send('/')).status).toBe(200)

@@ -189,15 +189,15 @@ export function eventLoopEntryFiles(root) {
   return entries.filter((file) => !Object.hasOwn(MAIN_BLOCKING_WORKER_ENTRIES, file))
 }
 
-/** Files imported only beneath worker/utility entries; anything an event-loop file or entry imports stays guarded. */
+/** Files exclusive to isolated processes; anything an event-loop file or entry imports stays guarded. */
 export function workerOnlyFiles(graph, files, eventLoopEntries = []) {
   const entries = new Set(Object.keys(MAIN_BLOCKING_WORKER_ENTRIES))
-  const underWorker = new Set()
-  const walk = (start, seen) => {
+  const isolated = new Set()
+  const walk = (start, seen, scope = '') => {
     const stack = [start]
     while (stack.length > 0) {
       const file = stack.pop()
-      if (seen.has(file)) {
+      if (seen.has(file) || !file.startsWith(scope)) {
         continue
       }
       seen.add(file)
@@ -205,21 +205,24 @@ export function workerOnlyFiles(graph, files, eventLoopEntries = []) {
     }
   }
   for (const entry of entries) {
-    walk(entry, underWorker)
+    walk(entry, isolated)
   }
+  // Padorca runs as a standalone Node server; its shared Orca dependencies stay guarded.
+  const serverRoot = 'src/main/padorca/'
+  walk(`${serverRoot}index.ts`, isolated, serverRoot)
   const guarded = new Set()
   for (const entry of eventLoopEntries) {
     walk(entry, guarded)
   }
   for (const file of files) {
-    if (!underWorker.has(file)) {
+    if (!isolated.has(file)) {
       walk(file, guarded)
     }
   }
-  return new Set(files.filter((file) => underWorker.has(file) && !guarded.has(file)))
+  return new Set(files.filter((file) => isolated.has(file) && !guarded.has(file)))
 }
 
-/** Tracked event-loop sources under `pathspecs`: main-blocking sources minus worker-only modules. */
+/** Tracked event-loop sources under `pathspecs`, excluding modules private to isolated processes. */
 export async function readEventLoopSources(root, pathspecs = EVENT_LOOP_SOURCE_ROOTS) {
   const sources = readTrackedSources(root, EVENT_LOOP_SOURCE_ROOTS, isMainBlockingSource)
   // Worker entries themselves are not main-blocking sources, but the graph must start from them.

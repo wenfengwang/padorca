@@ -19,14 +19,14 @@ import {
 import { RespondToQuestionParams } from '../../../shared/rpc-contract/structured-agent-session/structured-agent-session-question-params'
 import { RenameParams } from '../../../shared/rpc-contract/structured-agent-session/structured-agent-session-rename-params'
 import { SendRecordedParams } from '../../../shared/rpc-contract/structured-agent-session/structured-agent-session-send-recorded-params'
-import { SubscribeParams } from '../../../shared/rpc-contract/structured-agent-session/structured-agent-session-subscribe-params'
 import { RuntimeError, type RuntimeCall, type RuntimeContext, type RuntimeStream } from '../context'
+import { sessionSubscription } from '../transport/subscriptions'
 import { openChat, unsupported } from './access'
 import { agents, modelCatalog, options, supports, watchAvailability } from './catalog'
 import { answer, cancel, rename, setOption } from './controls'
 import { history, subscribe } from './history'
 import { closeSessionTab, creationDirectory, reveal, watchSessionTabs } from './inventory'
-import { create, send, sendRecorded } from './mutations'
+import { create, send, sendRecorded, verify } from './mutations'
 import { currentRequests } from './questions'
 
 export { initSessions } from './access'
@@ -47,6 +47,9 @@ export const sessionCapabilities: RuntimeCapability[] = [
   'agent-session.structured.reveal.v1',
   'agent-session.structured.rename.v1',
   'agent-session.create-options.v1',
+  'agentSession.create.options-mode.v1',
+  'agent-session.permission-modes.v1',
+  'agent-session.permission-own.v1',
   'agentSession.create.tab-id.v1',
   'agentSession.create.message.v1',
   'agent-session.send-recorded.v1',
@@ -104,8 +107,10 @@ export const sessionCalls: Record<string, RuntimeCall> = {
   ),
   'agentSession.cancel': call(CancelParams, cancel),
   'agentSession.respondToQuestion': call(RespondToQuestionParams, answer),
-  'agentSession.respondToApproval': call(RespondParams, async (ctx, { envelope }) => {
+  'agentSession.respondToApproval': call(RespondParams, async (ctx, { envelope, ...params }) => {
+    verify(envelope, 'agentSession.respondTo:approval', params)
     await openChat(ctx, envelope.sessionId)
+    // The SDK exposes questions, never a tool approval id or decision endpoint.
     return unsupported()
   }),
   'agentSession.reveal': call(RevealParams, (ctx, params) =>
@@ -119,8 +124,10 @@ export const sessionCalls: Record<string, RuntimeCall> = {
 }
 
 export const sessionStreams: Record<string, RuntimeStream> = {
-  'agentSession.subscribe': (ctx, params, emit) =>
-    subscribe(ctx, parse(SubscribeParams, params).sessionId, emit),
+  'agentSession.subscribe': (ctx, params, emit) => {
+    const subscription = sessionSubscription(params, emit)
+    return subscribe(ctx, subscription.sessionId, subscription.emit)
+  },
   'agentSession.subscribeAvailability': async (ctx, params, emit) => {
     parse(AvailabilityParams, params)
     await watchAvailability(ctx, emit)

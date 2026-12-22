@@ -92,20 +92,19 @@ export function getStoredSettings(): GlobalSettings {
 
 export function writeStoredSettings(
   settings: GlobalSettings,
-  explicitActiveRuntimeEnvironmentId?: string | null
+  explicitActiveRuntimeEnvironmentId?: string | null,
+  updates?: Partial<GlobalSettings>
 ): void {
   const stored = readJson<Partial<GlobalSettings>>(SETTINGS_STORAGE_KEY, {})
-  const durable = prefNorm.retainOriginalWebChatSetting(settings, stored)
+  const durable = prefNorm.retainOriginalWebChatSetting(settings, stored, updates)
   delete durable.nativeChatAutoContinueAfterUsageLimit
   delete durable.skillsPageAvailable
   if (explicitActiveRuntimeEnvironmentId !== undefined) {
     durable.activeRuntimeEnvironmentId = explicitActiveRuntimeEnvironmentId
+  } else if (Object.hasOwn(stored, 'activeRuntimeEnvironmentId')) {
+    durable.activeRuntimeEnvironmentId = stored.activeRuntimeEnvironmentId ?? null
   } else {
-    if (Object.hasOwn(stored, 'activeRuntimeEnvironmentId')) {
-      durable.activeRuntimeEnvironmentId = stored.activeRuntimeEnvironmentId ?? null
-    } else {
-      delete durable.activeRuntimeEnvironmentId
-    }
+    delete durable.activeRuntimeEnvironmentId
   }
   writeJson(SETTINGS_STORAGE_KEY, durable)
 }

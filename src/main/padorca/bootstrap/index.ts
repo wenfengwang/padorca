@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
+import { lazyZodSchema } from '../../../shared/schema/lazy-zod-schema'
 import { BOTS_CREATE_RUNTIME_CAPABILITY } from '../../../shared/bot-runtime-capabilities'
 import {
   MIN_COMPATIBLE_RUNTIME_CLIENT_VERSION,
@@ -25,7 +26,9 @@ const emptyRoster = {
 }
 const accounts = { claude: emptyRoster, codex: emptyRoster, rateLimits: null }
 
-const detection = z.strictObject({ worktreeId: PreflightAgentDetection.shape.worktreeId })
+const detection = lazyZodSchema(() =>
+  z.strictObject({ worktreeId: PreflightAgentDetection.shape.worktreeId })
+)
 
 // A permanent refusal, not a successful scan or an invitation to retry on focus.
 const refuseSetup: RuntimeCall = async () => {

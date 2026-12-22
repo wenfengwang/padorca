@@ -1,6 +1,7 @@
 import { posix } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { z } from 'zod'
+import { lazyZodSchema } from '../../../shared/schema/lazy-zod-schema'
 import type { Bot } from '../../../shared/bot-types'
 import { BotSchema } from '../../../shared/bots/bot-record-schemas'
 import type { FolderWorkspace } from '../../../shared/folder-workspaces/folder-workspace-types'
@@ -35,19 +36,23 @@ import {
 } from './sandbox'
 
 const botsRoot = '.orca/bots'
-const home = z.object({
-  id: z.string().regex(/^[a-zA-Z0-9_-]{1,256}$/),
-  name: BotSchema.shape.name,
-  agent: BotSchema.shape.agent,
-  cwd: z
-    .string()
-    .refine(
-      (cwd) =>
-        cwd.startsWith(`${botsRoot}/`) &&
-        BotSchema.shape.folder.safeParse(cwd.slice(botsRoot.length + 1)).success
-    )
-})
-const registration = home.extend({ projectGroupId: z.string(), createdAt: z.number() })
+const home = lazyZodSchema(() =>
+  z.object({
+    id: z.string().regex(/^[a-zA-Z0-9_-]{1,256}$/),
+    name: BotSchema.shape.name,
+    agent: BotSchema.shape.agent,
+    cwd: z
+      .string()
+      .refine(
+        (cwd) =>
+          cwd.startsWith(`${botsRoot}/`) &&
+          BotSchema.shape.folder.safeParse(cwd.slice(botsRoot.length + 1)).success
+      )
+  })
+)
+const registration = lazyZodSchema(() =>
+  home.extend({ projectGroupId: z.string(), createdAt: z.number() })
+)
 type Registration = z.infer<typeof registration>
 
 export function initFolderWorkspaces(db: DatabaseSync): void {

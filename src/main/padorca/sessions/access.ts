@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { relativePath, scope } from '../workspace/sandbox'
 import type { DatabaseSync } from 'node:sqlite'
 import type { Session, SessionHandle, SessionSnapshot } from '@paddockai/server'
+import { z } from 'zod'
+import { lazyZodSchema } from '../../../shared/schema/lazy-zod-schema'
 import { STRUCTURED_AGENT_SESSION_RUNTIME_CAPABILITY } from '../../../shared/agent-session/capabilities/agent-session-runtime-capabilities'
 import {
   PI_STRUCTURED_DIALOGS_RUNTIME_CAPABILITY,
@@ -101,15 +103,27 @@ export function checked<T extends Session>(ctx: RuntimeContext, session: T, open
   return session
 }
 
-type Tab = { native_id: string; tab_id: string; session_id: string; hidden: number }
+const tabSchema = lazyZodSchema(() =>
+  z.object({
+    native_id: z.string(),
+    tab_id: z.string(),
+    session_id: z.string(),
+    hidden: z.number()
+  })
+)
 
-export function sessionTabs(ctx: RuntimeContext): Map<string, Tab> {
-  const tabs = ctx.db
+export function sessionTabs(ctx: RuntimeContext): Map<string, z.infer<typeof tabSchema>> {
+  const rows = ctx.db
     .prepare(
       'SELECT native_id, tab_id, session_id, hidden FROM padorca_session_tabs WHERE scope = ? AND session_id IS NOT NULL'
     )
-    .all(scope(ctx)) as Tab[]
-  return new Map(tabs.map((tab) => [tab.session_id, tab]))
+    .all(scope(ctx))
+  return new Map(
+    rows.map((row) => {
+      const tab = tabSchema.parse(row)
+      return [tab.session_id, tab]
+    })
+  )
 }
 
 // The renderer reserves its chat id before the server assigns a Paddock session id.
@@ -189,6 +203,17 @@ export async function openChat(ctx: RuntimeContext, nativeId: string): Promise<O
     unavailable()
   }
   return { nativeId, handle, session }
+}
+
+export function canSetPermission(ctx: RuntimeContext, nativeId: string, session: Session): boolean {
+  return (
+    session.harness !== 'pi' &&
+    !!session.externalId &&
+    !!ctx.db
+      .prepare(`SELECT 1 FROM padorca_session_tabs
+        WHERE scope = ? AND native_id = ? AND session_id = ? AND external_id = ?`)
+      .get(scope(ctx), nativeId, session.id, session.externalId)
+  )
 }
 
 export async function snapshot(ctx: RuntimeContext, chat: OpenChat): Promise<SessionSnapshot> {

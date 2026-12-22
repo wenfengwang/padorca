@@ -1,4 +1,7 @@
 import { useChatPermissionSettings } from './use-chat-permission-settings'
+import { isPadorca } from '@/web/padorca/mode'
+import { padorcaPermissionAgents } from '@/web/padorca/permission-copy'
+import { agentPermissionChoiceLabel } from '@/components/agent/launch-settings/agent-permission-choice-label'
 import type { GlobalSettings } from '../../../../../shared/settings/global-settings-types'
 import {
   AGENT_CHAT_PERMISSION_MODES,
@@ -9,7 +12,6 @@ import { TUI_AGENT_DISPLAY_NAMES } from '../../../../../shared/agent-launch/cata
 import { PERMISSION_CHOICE_AGENTS } from '../../../../../shared/agent-launch/permissions/tui-agent-permission-choice'
 import { Button } from '../../ui/button'
 import { NativeChatPermissionModePicker } from '../../native-chat/session/options/controls/NativeChatPermissionModePicker'
-import { nativeChatPermissionModeLabel } from '../../native-chat/session/options/controls/native-chat-permission-mode-labels'
 import { SettingsRow } from '../form-controls/SettingsFormControls'
 import { SearchableSetting } from '../section-layout/SearchableSetting'
 import { SettingsGroupScrollRows } from '../section-layout/SettingsGroup'
@@ -32,11 +34,13 @@ export function ChatPermissionSetting({
   const supported = capability === 'supported'
   const modern = capability !== 'unsupported'
   const openSettingsTarget = appStoreActions.openSettingsTarget
-  if (settings.nativeChatPermissionMode === undefined) {
+  if (!isPadorca && settings.nativeChatPermissionMode === undefined) {
     return null
   }
   const entry = getChatPermissionSearchEntry(supported)
-  const agents = PERMISSION_CHOICE_AGENTS.filter((agent) => agentChatPermissionModes(agent))
+  const agents = isPadorca
+    ? padorcaPermissionAgents
+    : PERMISSION_CHOICE_AGENTS.filter((agent) => agentChatPermissionModes(agent))
   return (
     <SearchableSetting
       {...entry}
@@ -61,7 +65,11 @@ export function ChatPermissionSetting({
             <NativeChatPermissionModePicker
               current={settings.nativeChatPermissionMode}
               modes={AGENT_CHAT_PERMISSION_MODES}
-              onSelect={(mode) => updateSettings({ nativeChatPermissionMode: mode })}
+              onSelect={(mode) => {
+                if (mode !== 'own') {
+                  updateSettings({ nativeChatPermissionMode: mode })
+                }
+              }}
             />
           )
         }
@@ -73,12 +81,15 @@ export function ChatPermissionSetting({
           label={t('settings.chat.permissionsAgentList', 'Permissions for new chats, by agent')}
         >
           {agents.map((agent) => {
-            const mode = newChatPermissionModeForSettings(agent, permissionSettings)
+            const mode =
+              isPadorca && agent === 'pi'
+                ? 'full-access'
+                : newChatPermissionModeForSettings(agent, permissionSettings)
             const label =
-              mode === 'own'
+              mode === 'own' && !isPadorca
                 ? t('settings.agents.permissionOwnShort', 'Own settings')
                 : mode
-                  ? nativeChatPermissionModeLabel(mode, t)
+                  ? agentPermissionChoiceLabel(mode, null, t)
                   : ''
             return (
               <SettingsRow

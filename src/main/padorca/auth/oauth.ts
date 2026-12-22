@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { createRemoteJWKSet, jwtVerify } from 'jose'
 import { z } from 'zod'
+import { lazyZodSchema } from '../../../shared/schema/lazy-zod-schema'
 import type { Config } from './config'
 
 export class RequestError extends Error {
@@ -22,11 +23,13 @@ export type Tokens = { access: string; refresh: string; expiresAt: number }
 export type Grant = { id: string; projectId: string }
 
 export const subjectPattern = /^[\w-]{1,128}$/
-export const grantBody = z.object({
-  id: z.string().regex(/^grt_[\w-]+$/),
-  projectId: z.string().regex(/^prj_[\w-]+$/),
-  app: z.literal('padorca')
-})
+export const grantBody = lazyZodSchema(() =>
+  z.object({
+    id: z.string().regex(/^grt_[\w-]+$/),
+    projectId: z.string().regex(/^prj_[\w-]+$/),
+    app: z.literal('padorca')
+  })
+)
 
 export function createOAuth(config: Config) {
   const keys = createRemoteJWKSet(new URL(`${config.issuer}/.well-known/jwks.json`))

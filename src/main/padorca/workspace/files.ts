@@ -1,6 +1,7 @@
 import { isUtf8 } from 'node:buffer'
 import { posix } from 'node:path'
 import { z } from 'zod'
+import { lazyZodSchema } from '../../../shared/schema/lazy-zod-schema'
 import { sortDirEntries } from '../../../shared/file-listing/file-name-sort'
 import { isBinaryBuffer } from '../../../shared/file-preview/binary-buffer'
 import {
@@ -122,12 +123,14 @@ async function read(ctx: RuntimeContext, value: unknown, preview: boolean) {
   }
 }
 
-const precondition = z.object({
-  expectedSignature: z.string().min(1).max(64),
-  allowMissing: z.boolean().optional(),
-  requireLosslessUtf8: z.boolean().optional(),
-  createMode: z.int().min(0).max(0o777).optional()
-})
+const precondition = lazyZodSchema(() =>
+  z.object({
+    expectedSignature: z.string().min(1).max(64),
+    allowMissing: z.boolean().optional(),
+    requireLosslessUtf8: z.boolean().optional(),
+    createMode: z.int().min(0).max(0o777).optional()
+  })
+)
 
 function write(mode: 'create' | 'replace' | 'conditional'): RuntimeCall {
   return async (ctx, value) => {

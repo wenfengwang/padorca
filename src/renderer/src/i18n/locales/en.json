@@ -35950,6 +35950,32 @@
     }
   },
   "web": {
+    "padorca": {
+      "connecting": "Connecting to Paddock…",
+      "signIn": "Login with Paddock",
+      "reconnect": "Reconnect",
+      "linkError": "This link can’t be used with your current connection. Open a valid link after signing in.",
+      "connectOwn": "Connect to my host",
+      "unavailable": "Your saved host is unavailable. Check your project access.",
+      "failed": "Could not connect to Paddock.",
+      "permissions": {
+        "workspace": "Workspace",
+        "workspaceDescription": "Writes are limited to the workspace. You won’t be asked for approval.",
+        "auto": "Automatic review",
+        "autoDescription": "The agent reviews actions automatically without asking you for approval.",
+        "fullAccessDescription": "Allows writes outside the workspace and runs commands without asking for approval.",
+        "pi": "Pi only supports Full access.",
+        "defaults": "Set the default for new Claude and Codex chats. Pi only supports Full access.",
+        "yolo": "Give Claude and Codex full access, including writes outside the workspace. Use only in projects you trust.",
+        "yoloHint": "Turning this off selects Workspace. Individual agent settings take precedence. Pi only supports Full access.",
+        "useWorkspace": "Use Workspace",
+        "useWorkspaceForAgent": "Use Workspace for {{agent}}",
+        "unknown": "Current permissions unknown",
+        "unsupported": "Unsupported. Choose another mode.",
+        "report": "Last reported: {{active}}. Selected: {{saved}}.",
+        "unconfirmed": "Selected: {{saved}}. Current permissions unknown."
+      }
+    },
     "runtime": {
       "pairServerFirst": "Pair this web client with an Orca server first."
     }

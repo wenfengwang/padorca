@@ -1,6 +1,11 @@
 import { useTranslate } from '../../../../i18n/use-translate'
 import type { AgentPermissionChoice } from '../../../../../../shared/agent-launch/permissions/tui-agent-permission-choice'
 import { ChevronDown } from 'lucide-react'
+import { isPadorca } from '@/web/padorca/mode'
+import {
+  permissionDefaultsDescription,
+  unsupportedPermissionLabel
+} from '@/web/padorca/permission-copy'
 import { Button } from '../../../ui/button'
 import {
   DropdownMenu,
@@ -23,9 +28,9 @@ export function AllAgentsPermissionSetting({
   chatOwnSupported?: boolean
   choice: AgentPermissionChoice | null
   /** What the agents without Approve for me share; null when they differ. */
-  withoutAutoChoice: AgentPermissionChoice | null
+  withoutAutoChoice?: AgentPermissionChoice | null
   onChange: (choice: AgentPermissionChoice) => void
-  onChangeWithoutAuto: (choice: AgentPermissionChoice) => void
+  onChangeWithoutAuto?: (choice: AgentPermissionChoice) => void
 }): React.JSX.Element {
   const t = useTranslate()
   const title = t('settings.agents.permissionsTitle', 'Permissions')
@@ -72,12 +77,16 @@ export function AllAgentsPermissionSetting({
         </DropdownMenu>
       </div>
       <p className="text-xs text-muted-foreground">
-        {t(
-          'settings.agents.permissionsChoiceExplanation',
-          'Set what agents can do without asking. Override individual agents below.'
-        )}
+        {isPadorca
+          ? choice === 'ask' || choice === 'accept-edits'
+            ? unsupportedPermissionLabel(t)
+            : permissionDefaultsDescription(t)
+          : t(
+              'settings.agents.permissionsChoiceExplanation',
+              'Set what agents can do without asking. Override individual agents below.'
+            )}
       </p>
-      {choice === 'auto' ? (
+      {!isPadorca && choice === 'auto' && onChangeWithoutAuto && withoutAutoChoice !== undefined ? (
         <div className="flex items-center gap-2 pt-1">
           <span className="text-xs text-muted-foreground">
             {t('settings.agents.permissionWithoutAuto', 'Agents without Approve for me')}

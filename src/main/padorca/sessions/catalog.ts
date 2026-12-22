@@ -1,7 +1,13 @@
 import { setTimeout as delay } from 'node:timers/promises'
-import { PaddockConnectionError, PaddockError, type LayerConfigInput } from '@paddockai/server'
+import {
+  PaddockConnectionError,
+  PaddockError,
+  type LayerConfigInput,
+  type Session
+} from '@paddockai/server'
 import type { AgentSessionAvailabilityFrame } from '../../../shared/agent-session/agent-discovery/agent-session-agent-availability'
 import { z } from 'zod'
+import { lazyZodSchema } from '../../../shared/schema/lazy-zod-schema'
 import type { AgentSessionAgentsResult } from '../../../shared/agent-session/agent-discovery/agent-session-registered-agents'
 import type { AgentSessionModelCatalogResult } from '../../../shared/agent-session/agent-session-model-catalog-wire'
 import type { AgentSessionOptionsResult } from '../../../shared/agent-session/options/protocol/agent-session-options-result'
@@ -9,7 +15,7 @@ import type { AgentSessionModelOption } from '../../../shared/agent-session/opti
 import type { ModelCatalogParams } from '../../../shared/rpc-contract/structured-agent-session/structured-agent-session-params'
 import type { RuntimeContext } from '../context'
 import { resolveWorkspace } from '../workspace'
-import { nativeAgent, openChat, unsupported } from './access'
+import { canSetPermission, checked, nativeAgent, openChat, unsupported } from './access'
 
 export async function listSessionAgents(ctx: RuntimeContext) {
   const inventory = await ctx.agent.harnesses({ signal: ctx.signal })
@@ -115,15 +121,40 @@ export async function modelCatalog(
   return { origin: 'probe', models, fetchedAt: Date.now() }
 }
 
+export function permissionChoice(mode: LayerConfigInput['permissionMode']) {
+  switch (mode) {
+    case 'workspace':
+      return 'own'
+    case 'auto':
+      return 'auto'
+    case 'bypass':
+      return 'full-access'
+    case undefined:
+    case null:
+      return undefined
+  }
+}
+
 export async function options(
   ctx: RuntimeContext,
   nativeId: string
 ): Promise<AgentSessionOptionsResult> {
-  const { session } = await openChat(ctx, nativeId)
-  const { model, effort, speed } = session.config
+  const chat = await openChat(ctx, nativeId)
+  const view = await chat.handle.view({ turns: 1 }, { signal: ctx.signal })
+  const session = checked(ctx, view, chat.session)
+  const { model, effort, speed, permissionMode } = session.config
+  const reported = permissionChoice(session.live?.facts.permissionMode)
   const models = await modelOptions(ctx, model)
   return {
+    sessionNeverStarted: session.summary.lastTurn === null,
     current: {
+      // With no desired mode or report, both adapters start in bypass, not workspace.
+      permissionMode:
+        session.harness === 'pi'
+          ? 'full-access'
+          : (permissionChoice(permissionMode) ?? reported ?? 'full-access'),
+      reportedPermissionMode: reported ?? null,
+      ...(canSetPermission(ctx, nativeId, session) ? {} : { permissionModeReadOnly: true }),
       model: model ?? undefined,
       effort: effort ?? undefined,
       ...(speed && session.harness !== 'pi' ? { fastMode: speed === 'fast' } : {})
@@ -137,31 +168,49 @@ export async function options(
   }
 }
 
-const choices = z.strictObject({
-  model: z.string().trim().min(1).max(256).optional(),
-  effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).optional(),
-  fastMode: z.enum(['false', 'true']).optional(),
-  serviceTier: z.enum(['default', 'fast']).optional(),
-  interactionMode: z.literal('default').optional()
-})
+export function checkSendOptions(session: Session, input: Record<string, string>): void {
+  const selection = sessionConfig(input, nativeAgent(session.harness))
+  const { model, effort, speed, permissionMode } = session.config
+  if (
+    (selection.permissionMode && selection.permissionMode !== permissionMode) ||
+    (selection.model && selection.model !== model) ||
+    (selection.effort && selection.effort !== effort) ||
+    (selection.speed && selection.speed !== (speed ?? 'standard'))
+  ) {
+    unsupported()
+  }
+}
+
+const choices = lazyZodSchema(() =>
+  z.strictObject({
+    model: z.string().trim().min(1).max(256).optional(),
+    effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).optional(),
+    fastMode: z.enum(['false', 'true']).optional(),
+    serviceTier: z.enum(['default', 'fast']).optional(),
+    interactionMode: z.literal('default').optional(),
+    permissionMode: z.enum(['own', 'auto', 'full-access']).optional()
+  })
+)
 
 export function sessionConfig(
   input: Record<string, string>,
   agent?: string | null
-): Pick<LayerConfigInput, 'model' | 'effort' | 'speed'> {
+): Pick<LayerConfigInput, 'model' | 'effort' | 'speed' | 'permissionMode'> {
   const parsed = choices.safeParse(input)
   if (!parsed.success) {
     return unsupported()
   }
-  const { model, effort, fastMode, serviceTier } = parsed.data
+  const { model, effort, fastMode, serviceTier, permissionMode } = parsed.data
   const fast = fastMode === 'true' || serviceTier === 'fast'
   if (
     (serviceTier && fastMode && (serviceTier === 'fast') !== (fastMode === 'true')) ||
-    (agent === 'pi' && fast)
+    (agent === 'pi' && (fast || (permissionMode && permissionMode !== 'full-access')))
   ) {
     unsupported()
   }
+  const modes = { own: 'workspace', auto: 'auto', 'full-access': 'bypass' } as const
   return {
+    ...(permissionMode ? { permissionMode: modes[permissionMode] } : {}),
     ...(model ? { model } : {}),
     ...(effort ? { effort } : {}),
     ...(fastMode || serviceTier ? { speed: fast ? 'fast' : 'standard' } : {})

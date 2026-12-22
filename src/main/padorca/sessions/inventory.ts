@@ -20,6 +20,7 @@ import {
   resolveWorkspace
 } from '../workspace'
 import { belongs, nativeAgent, openChat, sessionTabs, setChatHidden } from './access'
+import { permissionChoice } from './catalog'
 
 export function titleOf(session: Session) {
   const title = session.metadata.title
@@ -143,6 +144,8 @@ function statusOf(
       : {}),
     conversationName: titleOf(session),
     model: session.config.model ?? undefined,
+    permissionMode:
+      session.harness === 'pi' ? 'full-access' : permissionChoice(session.config.permissionMode),
     keepRunningOnClose: true
   }
 }

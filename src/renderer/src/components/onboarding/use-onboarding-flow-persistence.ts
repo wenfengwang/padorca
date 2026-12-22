@@ -11,6 +11,7 @@ import type { EventProps } from '../../../../shared/telemetry/telemetry-event-cl
 import type { GlobalSettings } from '../../../../shared/settings/global-settings-types'
 import type { OnboardingState } from '../../../../shared/onboarding/onboarding-state-types'
 import type { TuiAgent } from '../../../../shared/agent-launch/catalog/tui-agent'
+import { isPadorca } from '@/web/padorca/mode'
 import { applyAllAgentsPermission } from '../../../../shared/agent-launch/permissions/tui-agent-permission-choice'
 import type { AgentChatPermissionMode } from '../../../../shared/agent-launch/permissions/agent-chat-permission-mode'
 import type { AgentSurface, StepId, StepNumber } from './use-onboarding-flow-types'
@@ -46,7 +47,7 @@ export function onboardingChatPermissionSetting(
   yolo: boolean,
   chosen: boolean
 ): Partial<Pick<GlobalSettings, 'nativeChatPermissionMode'>> {
-  return !chosen || current === 'accept-edits' || current === 'auto'
+  return isPadorca || !chosen || current === 'accept-edits' || current === 'auto'
     ? {}
     : { nativeChatPermissionMode: yolo ? 'full-access' : 'ask' }
 }

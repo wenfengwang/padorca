@@ -7,7 +7,12 @@ async function canonicalDirectory(path: string): Promise<string> {
     return await realpath(path)
   } catch (error) {
     const parent = dirname(path)
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT' || parent === path) {
+    if (
+      !(error instanceof Error) ||
+      !('code' in error) ||
+      error.code !== 'ENOENT' ||
+      parent === path
+    ) {
       throw error
     }
     return join(await canonicalDirectory(parent), basename(path))
@@ -27,7 +32,7 @@ export async function openDatabase(dbPath: string, web: string): Promise<Databas
     const file = await open(database, 'wx', 0o600)
     await file.close()
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') {
+    if (!(error instanceof Error) || !('code' in error) || error.code !== 'EEXIST') {
       throw error
     }
     const file = await lstat(database)

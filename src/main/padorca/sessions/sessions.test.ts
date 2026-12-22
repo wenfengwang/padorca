@@ -13,6 +13,7 @@ import {
 } from '../../../shared/agent-session/view/live-read/structured-agent-session-reducer'
 import { WEB_RUNTIME_CLIENT_CAPABILITIES } from '../../../shared/remote-runtime/protocol/web-runtime-client-capabilities'
 import type { RuntimeContext } from '../context'
+import { reserveChat } from './access'
 import { history, subscribe } from './history'
 import { initSessions, listSessionInventory, sessionCalls } from './index'
 
@@ -161,11 +162,20 @@ test('a client without Pi dialogs cannot create or read a Pi chat by id', async 
 })
 
 test.each([
-  { agent: 'claude', harness: 'claude-code', model: undefined },
-  { agent: 'pi', harness: 'pi', model: 'model' }
+  {
+    agent: 'claude',
+    harness: 'claude-code',
+    model: undefined,
+    mode: undefined,
+    expected: 'workspace'
+  },
+  { agent: 'codex', harness: 'codex', model: undefined, mode: 'own', expected: 'workspace' },
+  { agent: 'claude', harness: 'claude-code', model: 'model', mode: 'auto', expected: 'auto' },
+  { agent: 'codex', harness: 'codex', model: 'model', mode: 'full-access', expected: 'bypass' },
+  { agent: 'pi', harness: 'pi', model: 'model', mode: undefined, expected: 'bypass' }
 ] as const)(
-  '$agent: an opening committed before a lost reply stays one signed input in the selected checkout',
-  async ({ agent, harness, model }) => {
+  '$agent ($expected): a lost reply preserves the opening and its authorization in the selected checkout',
+  async ({ agent, harness, model, mode, expected }) => {
     const writes: unknown[] = []
     let created: (typeof session & { externalId: string }) | undefined
     let queued = input
@@ -182,9 +192,16 @@ test.each([
           user: author.id,
           text: data.message.text,
           harness: data.harness,
-          model: data.config.model
+          model: data.config.model,
+          permissionMode: data.config.permissionMode
         })
-        created = { ...session, harness: data.harness, cwd: data.cwd, externalId: data.externalId }
+        created = {
+          ...session,
+          config: data.config,
+          harness: data.harness,
+          cwd: data.cwd,
+          externalId: data.externalId
+        }
         queued = {
           ...input,
           id: data.message.messageId,
@@ -204,6 +221,7 @@ test.each([
         sessionId: 'native-id',
         worktree: 'id:fixture-tree',
         agent,
+        ...(mode ? { options: { permissionMode: mode } } : {}),
         randomUuid: () => 'd2ff76b6-b19a-4abd-9096-e756bb9a22a9',
         firstMessage: {
           clientMessageId: 'opening-id',
@@ -235,7 +253,14 @@ test.each([
       code: 'invalid_argument'
     })
     expect(writes).toEqual([
-      { cwd: 'project/feature', user: 'reader', text: 'hello', harness, model }
+      {
+        cwd: 'project/feature',
+        user: 'reader',
+        text: 'hello',
+        harness,
+        model,
+        permissionMode: expected
+      }
     ])
     await expect(
       history({ ...ctx, userId: 'other' }, { sessionId: 'native-id', direction: 'tail' })
@@ -245,6 +270,118 @@ test.each([
     expect(JSON.stringify(page)).not.toContain('secret')
   }
 )
+
+test('unsupported restrictions cannot fall through to an executable creation', async () => {
+  const ctx = context(async () => {
+    throw new Error('invalid choices must not reach the host')
+  })
+  for (const [agent, permissionMode] of [
+    ['claude', 'ask'],
+    ['claude', 'accept-edits'],
+    ['codex', 'read-only'],
+    ['codex', 'ask'],
+    ['pi', 'own'],
+    ['pi', 'auto'],
+    ['claude', 'bypass']
+  ] as const) {
+    const params = structuredAgentSessionCreateParams({
+      sessionId: 'native-id',
+      agent,
+      worktree: 'id:fixture-tree',
+      options: { permissionMode },
+      randomUuid: () => 'd2ff76b6-b19a-4abd-9096-e756bb9a22a9'
+    })
+    await expect(sessionCalls['agentSession.create']!(ctx, params)).rejects.toMatchObject({
+      code: 'method_not_supported'
+    })
+  }
+})
+
+test('a permission change belongs to the idle chat creator, not any reader or pending turn', async () => {
+  const writes: unknown[] = []
+  let running = false
+  let externalId = ''
+  let permissionMode = 'workspace'
+  const ctx = context(async (url, request) => {
+    const path = new URL(String(url)).pathname
+    if (request?.method === 'PATCH') {
+      const patch = JSON.parse(String(request.body))
+      const author = JSON.parse(new Headers(request.headers).get('Paddock-Author') ?? 'null')
+      writes.push({ path, patch, author: author.id })
+      permissionMode = patch.permissionMode
+      return Response.json({ session: patch, merged: patch })
+    }
+    if (path.endsWith('/models')) {
+      return Response.json({ data: [], nextCursor: null })
+    }
+    return Response.json({
+      ...snapshot,
+      externalId,
+      summary: { ...session.summary, running },
+      config: { ...session.config, permissionMode },
+      live: { facts: { permissionMode: 'workspace' } }
+    })
+  })
+  const reservation = reserveChat(ctx, 'native-id', 'tab', 'create')
+  externalId = reservation.externalId
+  reservation.bind(await ctx.paddock.session(session.id).get())
+  const change = (owner: RuntimeContext, sessionId: string) => {
+    const fields = { key: 'permissionMode', value: 'full-access' }
+    return sessionCalls['agentSession.setOption']!(owner, {
+      ...fields,
+      envelope: {
+        sessionId,
+        expectedRuntimeFence: 1,
+        clientOperationId: 'op',
+        payloadFingerprint: structuredAgentSessionPayloadFingerprint({
+          method: 'agentSession.setOption',
+          sessionId,
+          fields
+        })
+      }
+    })
+  }
+  const other = { ...ctx, userId: 'other' }
+  await expect(change(other, 'native-id')).rejects.toMatchObject({
+    code: 'agent_session_identity_required'
+  })
+  await expect(change(other, session.id)).rejects.toMatchObject({ code: 'method_not_supported' })
+  await expect(
+    sessionCalls['agentSession.options']!(other, { sessionId: session.id })
+  ).resolves.toMatchObject({
+    current: { permissionMode: 'own', permissionModeReadOnly: true }
+  })
+  running = true
+  await expect(change(ctx, 'native-id')).rejects.toMatchObject({
+    code: 'agent_session_operation_conflict'
+  })
+  running = false
+  await change(ctx, 'native-id')
+  expect(writes).toEqual([
+    {
+      path: '/v1/sessions/ses_existing/config',
+      patch: { permissionMode: 'bypass' },
+      author: 'reader'
+    }
+  ])
+  await expect(
+    sessionCalls['agentSession.options']!(ctx, { sessionId: 'native-id' })
+  ).resolves.toMatchObject({
+    current: { permissionMode: 'full-access', reportedPermissionMode: 'own' }
+  })
+  await expect(
+    sessionCalls['agentSession.send']!(
+      ctx,
+      structuredAgentSessionMessageSendMutation({
+        sessionId: 'native-id',
+        clientOperationId: 'send-id',
+        expectedRuntimeFence: 1,
+        body,
+        options: { permissionMode: 'own' }
+      })
+    )
+  ).rejects.toMatchObject({ code: 'method_not_supported' })
+})
 
 function events(frames: [string, unknown][]): Response {
   const chunks = frames.map(([kind, value]) => `event: ${kind}\ndata: ${JSON.stringify(value)}\n\n`)
@@ -395,6 +532,16 @@ test('answers are limited to still-pending question options; stop never targets 
     code: 'agent_session_operation_conflict'
   })
   await expect(answer('ask', 'bad')).rejects.toMatchObject({ code: 'invalid_argument' })
+  await expect(
+    sessionCalls['agentSession.respondToApproval']!(
+      ctx,
+      mutation('agentSession.respondTo:approval', {
+        itemId: 'ask',
+        expectedRevision: 1,
+        optionId: 'a'
+      })
+    )
+  ).rejects.toMatchObject({ code: 'method_not_supported' })
   await answer('ask', 'a')
   await expect(
     sessionCalls['agentSession.cancel']!(ctx, mutation('agentSession.cancel', { turnId: 'stale' }))

@@ -72,6 +72,8 @@ import {
 } from '@/runtime/native-chat/agent-catalogs/chat-provider-agents'
 import { LOCAL_EXECUTION_HOST_ID } from '../../../../../../shared/execution-host/execution-host'
 import { useTranslate } from '@/i18n/use-translate'
+import { isPadorca } from '@/web/padorca/mode'
+import { padorcaPermissionChoices } from '@/web/padorca/permission-copy'
 import { chatProgramInstalled } from '../../../../../../shared/agent-launch/picker/agent-launch-picker-rows'
 
 export type AgentPermissionsRenderer = (props: AgentPermissionsSettingProps) => React.ReactNode
@@ -174,7 +176,7 @@ export function AgentLaunchSettingsCatalog({
     ? { agentPermissionDefault: typed.default, agentPermissionOverrides: typed.overrides }
     : null
   const choiceRow = (agent: TuiAgent): AgentPermissionChoiceRow | undefined => {
-    const choices = agentPermissionChoices(agent)
+    const choices = isPadorca ? padorcaPermissionChoices(agent) : agentPermissionChoices(agent)
     if (!permissionSettings || choices.length < 2) {
       return undefined
     }

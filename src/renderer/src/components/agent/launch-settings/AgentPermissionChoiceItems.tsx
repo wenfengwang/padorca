@@ -5,6 +5,9 @@ import type { AgentPermissionChoice } from '../../../../../shared/agent-launch/p
 import { translate } from '@/i18n/i18n'
 import { useTranslate, type Translate } from '@/i18n/use-translate'
 import { cn } from '@/lib/class-names'
+import { isPadorca } from '@/web/padorca/mode'
+import { padorcaPermissionChoices } from '@/web/padorca/permission-copy'
+import { agentPermissionChoiceLabel } from './agent-permission-choice-label'
 import { DropdownMenuSeparator } from '../../ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../ui/tooltip'
 import {
@@ -38,8 +41,15 @@ export function AgentPermissionChoiceName({
   ownIcon?: 'terminal' | 'settings'
   truncate?: boolean
 }): React.JSX.Element {
-  if (choice !== 'own') {
-    return <NativeChatPermissionModeName mode={choice} truncate={truncate} />
+  const t = useTranslate()
+  if (choice !== 'own' || isPadorca) {
+    return (
+      <NativeChatPermissionModeName
+        mode={choice}
+        label={agentPermissionChoiceLabel(choice, null, t)}
+        truncate={truncate}
+      />
+    )
   }
   const Icon = ownIcon === 'settings' ? Settings : Terminal
   return (
@@ -67,6 +77,16 @@ export function AgentPermissionChoiceItems({
   onSelect: (choice: AgentPermissionChoice) => void
 }): React.JSX.Element {
   const t = useTranslate()
+  if (isPadorca) {
+    return (
+      <NativeChatPermissionModeItems
+        modes={padorcaPermissionChoices(agent).filter((mode) => choices.includes(mode))}
+        agent={agent}
+        disabled={disabled || agent === 'pi'}
+        onSelect={onSelect}
+      />
+    )
+  }
   const modes = choices.filter((choice) => choice !== 'own')
   return (
     <>

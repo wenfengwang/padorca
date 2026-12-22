@@ -1,6 +1,7 @@
 import { posix } from 'node:path'
 import type { ExecResult, FileEntry } from '@paddockai/server'
 import { z } from 'zod'
+import { lazyZodSchema } from '../../../shared/schema/lazy-zod-schema'
 import { toRuntimeExecutionHostId } from '../../../shared/execution-host/execution-host'
 import { RuntimeError, type RuntimeContext } from '../context'
 
@@ -48,7 +49,7 @@ export function params(ctx: RuntimeContext, value: unknown): Record<string, unkn
   return input
 }
 
-export const selector = z.string().min(1).max(4400)
+export const selector = lazyZodSchema(() => z.string().min(1).max(4400))
 
 export function relativePath(value: string, allowRoot = false): string {
   if (allowRoot && (value === '' || value === '.')) {

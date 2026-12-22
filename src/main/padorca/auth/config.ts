@@ -1,15 +1,18 @@
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { z } from 'zod'
+import { lazyZodSchema } from '../../../shared/schema/lazy-zod-schema'
 import { isAgentId } from './agents'
 import { grantBody, subjectPattern } from './oauth'
 
-const hostBinding = z.strictObject({
-  userId: z.string().regex(subjectPattern),
-  projectId: grantBody.shape.projectId,
-  grantId: grantBody.shape.id,
-  agentId: z.string().refine(isAgentId)
-})
+const hostBinding = lazyZodSchema(() =>
+  z.strictObject({
+    userId: z.string().regex(subjectPattern),
+    projectId: grantBody.shape.projectId,
+    grantId: grantBody.shape.id,
+    agentId: z.string().refine(isAgentId)
+  })
+)
 
 function readHostBinding(origin: string, raw: string | undefined) {
   if (origin !== 'https://orca.paddockai.dev' || raw === undefined) {

@@ -104,20 +104,23 @@ export function unsubscribe(
   }
 }
 
+export function sessionSubscription(
+  params: unknown,
+  emit: (event: AgentSessionSubscribeEvent) => void
+) {
+  const { sessionId, capabilities } = parse(SubscribeParams, params)
+  return {
+    sessionId,
+    emit: capabilities?.textAppend === 1 ? sendingTextAppends(emit, capabilities) : emit
+  }
+}
+
 export function streamEmitter(
   request: ActiveRequest,
   capabilities: readonly string[],
   emit: (value: unknown) => void
 ): (value: unknown) => void {
   switch (request.method) {
-    case 'agentSession.subscribe': {
-      const rules = parse(SubscribeParams, request.params).capabilities
-      if (rules?.textAppend === 1) {
-        const send = sendingTextAppends(emit, rules)
-        return (event) => send(event as AgentSessionSubscribeEvent)
-      }
-      break
-    }
     case 'session.tabs.subscribe':
     case 'session.tabs.subscribeAll': {
       if (!clientAcceptsSessionTabsTabDelta(capabilities)) {

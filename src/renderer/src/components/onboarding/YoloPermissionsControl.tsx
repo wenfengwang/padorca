@@ -2,6 +2,8 @@ import { useId, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { useTranslate } from '@/i18n/use-translate'
+import { isPadorca } from '@/web/padorca/mode'
+import { workspaceActionLabel, yoloDescription, yoloHint } from '@/web/padorca/permission-copy'
 import { getAgentLabel } from '@/lib/agent-catalog/agent-catalog'
 import { useAppStore } from '@/store'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
@@ -50,10 +52,12 @@ export function YoloPermissionsControl({
             {t('auto.components.onboarding.AgentStep.yoloModeLabel', 'Yolo mode')}
           </span>
           <span className="block text-xs text-muted-foreground">
-            {t(
-              'auto.components.onboarding.AgentStep.yoloPermissionsDescription',
-              'Agents run commands and edit files without asking, and some also bypass their sandbox. Use only in projects you trust.'
-            )}
+            {isPadorca
+              ? yoloDescription(t)
+              : t(
+                  'auto.components.onboarding.AgentStep.yoloPermissionsDescription',
+                  'Agents run commands and edit files without asking, and some also bypass their sandbox. Use only in projects you trust.'
+                )}
           </span>
         </label>
         <Switch
@@ -88,14 +92,20 @@ export function YoloPermissionsControl({
                 variant="outline"
                 size="xs"
                 disabled={saving}
-                aria-label={t(
-                  'components.onboarding.yoloPermissions.useAgentOwnSettings',
-                  'Use {{agent}}’s own settings',
-                  { agent: getAgentLabel(agent) }
-                )}
+                aria-label={
+                  isPadorca
+                    ? workspaceActionLabel(t, getAgentLabel(agent))
+                    : t(
+                        'components.onboarding.yoloPermissions.useAgentOwnSettings',
+                        'Use {{agent}}’s own settings',
+                        { agent: getAgentLabel(agent) }
+                      )
+                }
                 onClick={() => void handleUseOwnSettings(agent)}
               >
-                {t('components.onboarding.yoloPermissions.useOwnSettings', 'Use own settings')}
+                {isPadorca
+                  ? workspaceActionLabel(t)
+                  : t('components.onboarding.yoloPermissions.useOwnSettings', 'Use own settings')}
               </Button>
             </div>
           ))}
@@ -110,15 +120,17 @@ export function YoloPermissionsControl({
         </p>
       )}
       <p className="text-xs text-muted-foreground">
-        {yoloPermissions
-          ? t(
-              'components.onboarding.yoloPermissions.overridePrecedence',
-              'Individual agent permissions can override this switch.'
-            )
-          : t(
-              'components.onboarding.yoloPermissions.ownSettingsDescription',
-              'Off uses each agent’s own settings. Individual agent permissions can override this switch.'
-            )}
+        {isPadorca
+          ? yoloHint(t)
+          : yoloPermissions
+            ? t(
+                'components.onboarding.yoloPermissions.overridePrecedence',
+                'Individual agent permissions can override this switch.'
+              )
+            : t(
+                'components.onboarding.yoloPermissions.ownSettingsDescription',
+                'Off uses each agent’s own settings. Individual agent permissions can override this switch.'
+              )}
       </p>
     </div>
   )

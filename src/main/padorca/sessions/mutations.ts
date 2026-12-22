@@ -34,7 +34,7 @@ import {
   unsupported,
   type OpenChat
 } from './access'
-import { sessionConfig, supports } from './catalog'
+import { checkSendOptions, sessionConfig, supports } from './catalog'
 import { recordedInput, tailPage } from './history'
 import { creationDirectory, requireWorkspace } from './inventory'
 import { FENCE, messageId, projectItem } from './projection'
@@ -199,7 +199,10 @@ export async function startSession(
       externalId,
       harness: sessionHarness(agent, ctx.clientCapabilities),
       cwd,
-      config,
+      config: {
+        ...config,
+        permissionMode: config.permissionMode ?? (agent === 'pi' ? 'bypass' : 'workspace')
+      } as const,
       ...(title ? { metadata: { title } } : {})
     }
     try {
@@ -252,14 +255,7 @@ export async function send(
   ) {
     return unsupported()
   }
-  const selection = sessionConfig({ ...params.options, ...params.selection }, agent)
-  if (
-    (selection.model && selection.model !== chat.session.config.model) ||
-    (selection.effort && selection.effort !== chat.session.config.effort) ||
-    (selection.speed && selection.speed !== (chat.session.config.speed ?? 'standard'))
-  ) {
-    return unsupported()
-  }
+  checkSendOptions(chat.session, { ...params.options, ...params.selection })
   const home = botSession(ctx, chat.session)
   if (home && home.kickoffId === clientOperationId) {
     conflict()

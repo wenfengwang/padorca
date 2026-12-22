@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { lazyZodSchema } from '../../../shared/schema/lazy-zod-schema'
 import { BotProposalSeedSchema } from '../../../shared/bots/bot-proposal'
 import { runKeyedSerializedOperation } from '../../../shared/concurrency/keyed-serialized-operations'
 import { BotChat, BotChatTreeRead, BotCreate } from '../../../shared/rpc-contract/bots-params'
@@ -14,16 +15,18 @@ import { openHome, readChatTree } from './chat'
 import { createHome } from './home'
 import { insertBot, listBots } from './store'
 
-const standalone = BotCreate.pick({
-  name: true,
-  agent: true,
-  launch: true,
-  avatar: true,
-  avatarColor: true,
-  avatarOutfit: true
-})
-  .extend({ seed: BotProposalSeedSchema.pick({ purpose: true }).strict().optional() })
-  .strict()
+const standalone = lazyZodSchema(() =>
+  BotCreate.pick({
+    name: true,
+    agent: true,
+    launch: true,
+    avatar: true,
+    avatarColor: true,
+    avatarOutfit: true
+  })
+    .extend({ seed: BotProposalSeedSchema.pick({ purpose: true }).strict().optional() })
+    .strict()
+)
 const queues = new Map<string, Promise<void>>()
 
 async function create(
