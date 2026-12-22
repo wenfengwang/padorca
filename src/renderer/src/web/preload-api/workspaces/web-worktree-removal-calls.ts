@@ -4,7 +4,22 @@ import type { RemoveWorktreeResult } from '../../../../../shared/worktree/create
 import { worktreeRemovalReplyTimeoutMs } from '../../../../../shared/worktree/removal/archive-hook-removal-gate'
 import { toRuntimeWorktreeSelector } from '../../../runtime/rpc/targets/runtime-worktree-selector'
 import { callRuntimeResult } from '../../runtime/client/web-runtime-calls'
-import { invalidateRuntimeWorktreeCaches } from '../../runtime/client/web-runtime-session'
+import {
+  toRuntimeExecutionHostId,
+  type ExecutionHostId
+} from '../../../../../shared/execution-host/execution-host'
+import { isPadorca } from '../../padorca/mode'
+import {
+  invalidateRuntimeWorktreeCaches,
+  requireActiveEnvironment
+} from '../../runtime/client/web-runtime-session'
+
+function removalHost(hostId?: ExecutionHostId) {
+  if (isPadorca && hostId === toRuntimeExecutionHostId(requireActiveEnvironment().id)) {
+    return {}
+  }
+  return hostId ? { hostId } : {}
+}
 
 type WebWorktreesApi = NonNullable<Partial<PreloadApi>['worktrees']>
 
@@ -16,7 +31,7 @@ export function createWebWorktreeRemovalCalls(): Pick<
     previewNestedRemoval: ({ worktreeId, hostId }) =>
       callRuntimeResult<GitWorktreeInfo[]>('worktree.previewNestedRemoval', {
         worktree: toRuntimeWorktreeSelector(worktreeId),
-        ...(hostId ? { hostId } : {})
+        ...removalHost(hostId)
       }),
     remove: async ({
       worktreeId,
@@ -33,7 +48,7 @@ export function createWebWorktreeRemovalCalls(): Pick<
         'worktree.rm',
         {
           worktree: toRuntimeWorktreeSelector(worktreeId),
-          ...(hostId ? { hostId } : {}),
+          ...removalHost(hostId),
           force,
           ...(approvedNestedWorktrees ? { approvedNestedWorktrees } : {}),
           // Forward Force Delete waiver or paired clients stay wedged (#11960).

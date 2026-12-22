@@ -27,6 +27,7 @@ import {
   type LocalFileRenameResult
 } from '../../../../../shared/file-write/file-write-disk-precondition'
 import { translate } from '@/i18n/i18n'
+import { isPadorca } from '../../padorca/mode'
 
 function sshOwnerChangedMessage(): string {
   return translate(
@@ -179,6 +180,19 @@ async function checkWebDiskPreconditionFromClient(
 export function createWebFileMutationMethods(
   dependencies: WebFileMutationDependencies
 ): WebFileMutationMethod {
+  function capture(args: SshMutationExpectation & { connectionId?: string }) {
+    if (
+      isPadorca &&
+      (args.connectionId != null ||
+        args.expectedSshTargetId != null ||
+        args.expectedSshConnectionGeneration != null ||
+        (args.expectedExecutionHostId != null && args.expectedExecutionHostId !== 'local'))
+    ) {
+      throw new Error('File operation cannot target another host.')
+    }
+    return dependencies.captureSession()
+  }
+
   const callMutation = async (
     session: WebFileMutationSession,
     method: string,
@@ -190,7 +204,9 @@ export function createWebFileMutationMethods(
     ) => Promise<{ method: string; params: Record<string, unknown> } | FileWriteResult>,
     pinConnection = false
   ): Promise<unknown> => {
-    const capabilities = await session.assertMutationSupported({ pinConnection })
+    const capabilities = await session.assertMutationSupported({
+      pinConnection: isPadorca || pinConnection
+    })
     const provenance = await captureWebFileMutationProvenance(file, session.getSshState)
     const refined = refine ? await refine(capabilities) : { method, params }
     if ('ok' in refined) {
@@ -204,8 +220,9 @@ export function createWebFileMutationMethods(
   }
 
   return {
-    writeFile: async ({ filePath, content, diskPrecondition }) => {
-      const session = dependencies.captureSession()
+    writeFile: async (args) => {
+      const { filePath, content, diskPrecondition } = args
+      const session = capture(args)
       const file = await session.resolveFilePath(filePath)
       const params = { relativePath: file.relativePath, content }
       return parseFileWriteResult(
@@ -244,18 +261,21 @@ export function createWebFileMutationMethods(
         )
       )
     },
-    createFile: async ({ filePath }) => {
-      const session = dependencies.captureSession()
+    createFile: async (args) => {
+      const { filePath } = args
+      const session = capture(args)
       const file = await session.resolveFilePath(filePath)
       await callMutation(session, 'files.createFile', file, { relativePath: file.relativePath })
     },
-    createDir: async ({ dirPath }) => {
-      const session = dependencies.captureSession()
+    createDir: async (args) => {
+      const { dirPath } = args
+      const session = capture(args)
       const file = await session.resolveFilePath(dirPath)
       await callMutation(session, 'files.createDir', file, { relativePath: file.relativePath })
     },
-    rename: async ({ oldPath, newPath }): Promise<LocalFileRenameResult> => {
-      const session = dependencies.captureSession()
+    rename: async (args): Promise<LocalFileRenameResult> => {
+      const { oldPath, newPath } = args
+      const session = capture(args)
       const oldFile = await session.resolveFilePath(oldPath)
       const newFile = await session.resolveFilePath(newPath)
       assertSameWorktree(oldFile, newFile)
@@ -271,8 +291,9 @@ export function createWebFileMutationMethods(
         throw error
       }
     },
-    copy: async ({ sourcePath, destinationPath }) => {
-      const session = dependencies.captureSession()
+    copy: async (args) => {
+      const { sourcePath, destinationPath } = args
+      const session = capture(args)
       const source = await session.resolveFilePath(sourcePath)
       const destination = await session.resolveFilePath(destinationPath)
       assertSameWorktree(source, destination)
@@ -281,8 +302,9 @@ export function createWebFileMutationMethods(
         destinationRelativePath: destination.relativePath
       })
     },
-    deletePath: async ({ targetPath, recursive }) => {
-      const session = dependencies.captureSession()
+    deletePath: async (args) => {
+      const { targetPath, recursive } = args
+      const session = capture(args)
       const file = await session.resolveFilePath(targetPath)
       await callMutation(session, 'files.delete', file, {
         relativePath: file.relativePath,

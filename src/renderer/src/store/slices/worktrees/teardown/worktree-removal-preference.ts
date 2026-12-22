@@ -2,6 +2,7 @@ import type { WorktreeRemovalTarget } from '../../../../../../shared/worktree/re
 import { getWorktreeOnHostFromState } from '@/store/workspaces/selection/worktree-on-host-selector'
 import type { AppState } from '@/store/types'
 import type { RemoveWorktreeOptions } from './worktree-removal-options'
+import { isPadorca } from '@/web/padorca/mode'
 
 export function resolveWorktreeRemovalPreference(
   state: Pick<AppState, 'settings' | 'worktreesByRepo'>,
@@ -17,6 +18,7 @@ export function resolveWorktreeRemovalPreference(
   // An old force preference must not authorize discarding changes across repositories.
   const worktree = getWorktreeOnHostFromState(state, target.id, target.executionHostId ?? undefined)
   const alwaysForceDelete =
+    !isPadorca &&
     !forgetLocalOnly &&
     state.settings?.alwaysForceDeleteWorktrees === true &&
     worktree !== undefined &&

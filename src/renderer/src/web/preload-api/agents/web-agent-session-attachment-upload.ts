@@ -1,6 +1,5 @@
 import {
   AGENT_SESSION_ATTACHMENT_CHUNK_BYTES,
-  AGENT_SESSION_ATTACHMENT_MAX_BYTES,
   agentSessionAttachmentAppends,
   agentSessionAttachmentUploadDestination,
   agentSessionPastedImageName,
@@ -28,6 +27,7 @@ import { callEnvironmentEnvelope } from '../../runtime/client/web-runtime-calls'
 import { resolveEnvironment } from '../../runtime/client/web-runtime-session'
 import { createNonSecureContextUuid as createBrowserUuid } from '../../../../../shared/identifiers/non-secure-context-uuid'
 import { translate } from '@/i18n/i18n'
+import { chatAttachmentMaxBytes as AGENT_SESSION_ATTACHMENT_MAX_BYTES } from '../../padorca/attachment-limits'
 
 const ATTACHMENT_CALL_TIMEOUT_MS = 30_000
 const SERVER_CHANGED = 'The paired Orca server changed while the request was in progress.'

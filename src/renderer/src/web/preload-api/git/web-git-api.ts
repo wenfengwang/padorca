@@ -8,17 +8,19 @@ import { createWebGitRebaseApi } from './web-git-rebase-api'
 import { createWebGitGenerationUnavailableApi } from './web-git-generation-unavailable-api'
 import { callRuntimeResult } from '../../runtime/client/web-runtime-calls'
 import { createWebGitAtRiskLocalFilesApi } from './web-git-at-risk-local-files-api'
-import { mutateGitPath, mutateGitPaths, resolveGitConflict } from './web-git-mutations'
+import {
+  mutateGitPath,
+  mutateGitPaths,
+  resolveGitConflict,
+  resolveGitPath
+} from './web-git-mutations'
 import { requireGitStageWorktreeScopeReceipt } from '../../../../../shared/git/paths/git-stage-worktree-scope'
 import type { DiscardStagedReceipt } from '../../../../../shared/source-control/listing/source-control-discard-all-sequence'
 import {
   requireActiveEnvironment,
   updateEnvironmentFromResponse
 } from '../../runtime/client/web-runtime-session'
-import {
-  resolveRuntimeFilePath,
-  resolveRuntimeWorktreeByPath
-} from '../workspaces/web-runtime-worktree-catalog'
+import { resolveRuntimeWorktreeByPath } from '../workspaces/web-runtime-worktree-catalog'
 
 export const webGitStatusAbortControllers = new Map<string, AbortController>()
 
@@ -132,7 +134,7 @@ export function createGitApi(): NonNullable<Partial<PreloadApi>['git']> {
       encoding,
       wakeWslDistro
     }) => {
-      const file = await resolveRuntimeFilePath(filePath, worktreePath)
+      const file = await resolveGitPath(filePath, worktreePath)
       return callRuntimeResult('git.diff', {
         worktree: toRuntimeWorktreeSelector(file.worktree.id),
         filePath: file.relativePath,
@@ -196,7 +198,7 @@ export function createGitApi(): NonNullable<Partial<PreloadApi>['git']> {
       })
     },
     branchDiff: async ({ worktreePath, filePath, compare, oldPath, encoding, wakeWslDistro }) => {
-      const file = await resolveRuntimeFilePath(filePath, worktreePath)
+      const file = await resolveGitPath(filePath, worktreePath)
       return callRuntimeResult('git.branchDiff', {
         worktree: toRuntimeWorktreeSelector(file.worktree.id),
         filePath: file.relativePath,
@@ -215,7 +217,7 @@ export function createGitApi(): NonNullable<Partial<PreloadApi>['git']> {
       encoding,
       wakeWslDistro
     }) => {
-      const file = await resolveRuntimeFilePath(filePath, worktreePath)
+      const file = await resolveGitPath(filePath, worktreePath)
       return callRuntimeResult('git.commitDiff', {
         worktree: toRuntimeWorktreeSelector(file.worktree.id),
         filePath: file.relativePath,

@@ -1,3 +1,8 @@
+import { Suspense } from 'react'
+import { isPadorca } from '@/web/padorca/mode'
+import { lazyWithRetry } from '@/app-shell/startup/lazy-with-retry'
+import { SearchableSetting } from '../section-layout/SearchableSetting'
+import { getWebRuntimeEnvironmentsSearchEntry } from '../runtime-environments/catalog/runtime-environments-search'
 import { DeveloperPermissionsPane } from '../developer-permissions/DeveloperPermissionsPane'
 import { PrivacyPane } from '../privacy/PrivacyPane'
 import { RuntimeEnvironmentsPane } from '../runtime-environments/catalog/RuntimeEnvironmentsPane'
@@ -8,6 +13,10 @@ import { SettingsSection } from '../section-layout/SettingsSection'
 import { translate } from '@/i18n/i18n'
 import type { Translate } from '@/i18n/use-translate'
 import type { SettingsRenderContext } from './settings-render-context'
+
+const PadorcaHosts = lazyWithRetry(async () => ({
+  default: (await import('@/web/padorca/PadorcaHosts')).PadorcaHosts
+}))
 
 export function renderServersSettingsSection(
   context: SettingsRenderContext,
@@ -31,7 +40,13 @@ export function renderServersSettingsSection(
         searchEntries={navigation.getSectionSearchEntries('servers')}
         fullWidthDescriptionOnNarrow
       >
-        {mounted ? (
+        {mounted && isPadorca ? (
+          <SearchableSetting {...getWebRuntimeEnvironmentsSearchEntry()} className="max-w-none">
+            <Suspense fallback={null}>
+              <PadorcaHosts addServerIntentSignal={model.remoteServerAddIntentSignal} />
+            </Suspense>
+          </SearchableSetting>
+        ) : mounted ? (
           <RuntimeEnvironmentsPane
             settings={model.settings}
             setActiveRuntimeEnvironmentPreference={model.setActiveRuntimeEnvironmentPreference}

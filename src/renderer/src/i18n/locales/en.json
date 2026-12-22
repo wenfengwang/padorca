@@ -23584,6 +23584,7 @@
         "attachmentOwnerChanged": "This workspace changed hosts while attaching — drop the files again.",
         "attachmentUnreadable": "Couldn't read the dropped files.",
         "tooManyAttachments": "Attach {{value0}} or fewer files at a time.",
+        "attachmentLimits": "Attach up to {{maxFiles}} files per message ({{perFile}} MiB each, {{total}} MiB total).",
         "permissions": "Permissions",
         "permissionAsk": "Ask for approval",
         "permissionAskDescription": "Asks before edits and commands your settings don't allow",
@@ -35522,6 +35523,32 @@
     "description": "Claude chat recovery is off until you retry. Copy, rewind and Space scans resume when you start them again.",
     "retry": "Retry"
   },
+  "padorca": {
+    "github": {
+      "apply": "Apply access",
+      "choose": "Choose a repository",
+      "connected": "Connected",
+      "continue": "Continue on GitHub",
+      "disabled": "Not configured",
+      "disconnect": "Disconnect",
+      "empty": "Install the app on your personal account, select repositories, then re-check.",
+      "error": "Could not confirm GitHub access. Allow pop-ups and retry, or disconnect to remove access.",
+      "expired": "Sign in again",
+      "install": "Install or configure on GitHub",
+      "off": "Not connected",
+      "push": "Allow push",
+      "refresh": "Re-check",
+      "repo": "Repository",
+      "ro": "Read only",
+      "rw": "Read and write",
+      "scope": "Clone and push over HTTPS for one personal repository on this E2B host. Organization installations are not supported.",
+      "signIn": "Sign in with GitHub",
+      "trust": "Anyone running code on this host can use this access. Trust all project members and disconnect before changing providers. Disconnecting removes access here, not the app installation or existing clones.",
+      "unconfigured": "The Padorca GitHub App is not configured on this server.",
+      "unknown": "Unavailable",
+      "unsupported": "Requires E2B"
+    }
+  },
   "perfNotices": {
     "hiddenTabs": {
       "title": "Save memory from inactive tabs",
@@ -35951,6 +35978,29 @@
   },
   "web": {
     "padorca": {
+      "hosts": {
+        "create": "Create server",
+        "rename": "Rename",
+        "delete": "Delete server",
+        "remove": "Remove connection",
+        "rebuild": "Rebuild sandbox",
+        "switch": "Switch",
+        "createHint": "Create a server in this project using its default sandbox provider.",
+        "renameHint": "Choose a new name for this server.",
+        "deleteHint": "Permanently delete this server, its files and sessions. Running tasks will stop. This cannot be undone.",
+        "removeHint": "Disconnect this browser. The server and its files will not be deleted.",
+        "rebuildHint": "Replace the lost sandbox with an empty one. This will not restore files or running tasks.",
+        "switchHint": "Open this server in your browser. Save your edits first. Switching does not stop tasks on the previous server.",
+        "name": "Server name",
+        "confirmDelete": "Delete permanently",
+        "failed": "Could not complete the request. Refresh the server list and try again.",
+        "awake": "Awake",
+        "sleeping": "Sleeping",
+        "lost": "Sandbox lost",
+        "refresh": "Refresh",
+        "current": "Current",
+        "connect": "Connect"
+      },
       "connecting": "Connecting to Paddock…",
       "signIn": "Login with Paddock",
       "reconnect": "Reconnect",
@@ -35958,6 +36008,8 @@
       "connectOwn": "Connect to my host",
       "unavailable": "Your saved host is unavailable. Check your project access.",
       "failed": "Could not connect to Paddock.",
+      "deleteWorktrees": "Deletes clean, unused worktrees from disk. Branches and chat history are kept.",
+      "deleteNestedWorktrees": "Deletes “{{name}}” and the nested worktrees listed below from disk. All must be clean and unused. Branches and chat history are kept.",
       "permissions": {
         "workspace": "Workspace",
         "workspaceDescription": "Writes are limited to the workspace. You won’t be asked for approval.",

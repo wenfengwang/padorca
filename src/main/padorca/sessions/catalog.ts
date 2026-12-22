@@ -75,7 +75,7 @@ export async function agents(ctx: RuntimeContext): Promise<AgentSessionAgentsRes
         compact: false,
         threadGoal: false,
         contextUsage: false,
-        imagePrompts: false,
+        imagePrompts: true,
         steering: 'inject',
         approvalEnforcement: 'provider'
       }
@@ -161,7 +161,7 @@ export async function options(
     },
     models,
     listedModelIds: models.map((item) => item.id),
-    acceptsImages: false,
+    acceptsImages: true,
     steering: 'inject',
     forkSupport: 'unsupported',
     conversationCommands: []

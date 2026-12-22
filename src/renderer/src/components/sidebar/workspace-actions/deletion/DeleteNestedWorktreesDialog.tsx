@@ -19,6 +19,7 @@ import { confirmUnsavedDiscard } from '@/store/slices/worktrees/teardown/removed
 import { useAppStore } from '@/store'
 import { previewNestedWorktreeRemoval } from '@/store/slices/worktrees/teardown/preview-nested-worktree-removal'
 import { useTranslate } from '@/i18n/use-translate'
+import { isPadorca } from '@/web/padorca/mode'
 import { getRepoIdFromWorktreeId } from '../../../../../../shared/worktree/id'
 import type { GitWorktreeInfo } from '../../../../../../shared/worktree/types'
 import type { WorktreeRemovalTarget } from '../../../../../../shared/worktree/removal/removal'
@@ -202,11 +203,17 @@ export function DeleteNestedWorktreesDialog({
           <DialogHeader>
             <DialogTitle>{t('common.delete', 'Delete')}</DialogTitle>
             <DialogDescription>
-              {t(
-                'worktree.nestedRemoval.description',
-                'This permanently deletes "{{name}}", every nested worktree listed below, and all files inside them, including uncommitted changes. Their terminals and agents will be stopped.',
-                { name: worktreeName }
-              )}
+              {isPadorca
+                ? t(
+                    'web.padorca.deleteNestedWorktrees',
+                    'Deletes “{{name}}” and the nested worktrees listed below from disk. All must be clean and unused. Branches and chat history are kept.',
+                    { name: worktreeName }
+                  )
+                : t(
+                    'worktree.nestedRemoval.description',
+                    'This permanently deletes "{{name}}", every nested worktree listed below, and all files inside them, including uncommitted changes. Their terminals and agents will be stopped.',
+                    { name: worktreeName }
+                  )}
             </DialogDescription>
           </DialogHeader>
           {plan ? (

@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { ExternalLink, Github, Terminal } from 'lucide-react'
 import { LinearIcon } from '@/components/icons/LinearIcon'
+import { isPadorca } from '@/web/padorca/mode'
+import { PadorcaGitHubCard } from '@/components/integrations/source-control/PadorcaGitHubCard'
 import { Button } from '@/components/ui/button'
 import { LinearApiKeyDialog } from '@/components/integrations/task-trackers/linear-api-key-dialog'
 import type { useAppStore } from '@/store/index'
@@ -27,6 +29,10 @@ function getGitHubSetupState(
 }
 
 export function GitHubRow(props: { compact?: boolean } = {}): React.JSX.Element {
+  return isPadorca ? <PadorcaGitHubCard /> : <GitHubCliRow {...props} />
+}
+
+function GitHubCliRow(props: { compact?: boolean }): React.JSX.Element {
   const t = useTranslate()
   const { compact = false } = props
   const preflightStatus = useAppStoreKey('preflightStatus')
@@ -246,14 +252,16 @@ export function IntegrationsStep(): React.JSX.Element {
 
   return (
     <div className="space-y-6">
-      <ul className="-mt-6 space-y-1.5 text-[14px] leading-relaxed text-muted-foreground">
-        {CAPABILITIES.map(({ key, fallback }) => (
-          <li key={key} className="flex gap-2.5">
-            <span className="mt-2 size-1 shrink-0 rounded-full bg-muted-foreground" aria-hidden />
-            <span>{t(key, fallback)}</span>
-          </li>
-        ))}
-      </ul>
+      {!isPadorca && (
+        <ul className="-mt-6 space-y-1.5 text-[14px] leading-relaxed text-muted-foreground">
+          {CAPABILITIES.map(({ key, fallback }) => (
+            <li key={key} className="flex gap-2.5">
+              <span className="mt-2 size-1 shrink-0 rounded-full bg-muted-foreground" aria-hidden />
+              <span>{t(key, fallback)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
 
       <div className="space-y-3">
         <GitHubRow />

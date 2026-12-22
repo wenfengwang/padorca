@@ -25,6 +25,7 @@ import { nativeChatNoticeFromError } from '../controls/native-chat-composer-noti
 import { AGENT_SESSION_MESSAGE_TOO_LARGE_PARTS } from '../../../../../../shared/agent-session/failures/agent-session-refusal-notice'
 import { agentSessionWriteNoticeText } from '../../messages/notices/agent-session-write-notice-text'
 import { translate } from '@/i18n/i18n'
+import { padorcaAttachmentNotice } from '@/web/padorca/attachment-limits'
 import { imageReferencesToPromptMarkers } from '../../../../../../shared/native-chat/transcript/images/native-chat-sent-image-prompt-markers'
 import type { NativeChatStructuredComposerTransport } from './native-chat-structured-composer-transport'
 import type { NativeChatComposerImageAttachment } from '../../attachments/chips/native-chat-image-attachment'
@@ -122,6 +123,10 @@ export async function dispatchNativeChatStructuredComposerText(
     }
   }
   // The composer still owns its draft until admission, so refusal must precede the handoff.
+  const attachmentNotice = padorcaAttachmentNotice(prompt, attachments)
+  if (attachmentNotice) {
+    return { accepted: false, error: attachmentNotice, revealsTranscript: false }
+  }
   const body = structuredAgentSessionSendBody(
     prompt,
     attachments.map(({ path }) => ({ path, previewUri: '' })),

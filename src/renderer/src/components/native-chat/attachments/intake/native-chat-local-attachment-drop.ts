@@ -4,7 +4,8 @@ import {
 } from '@/lib/files/drop/browser-attachment-files'
 import { basename } from '@/lib/path'
 import { userNamedFileAccess } from '@/lib/files/access/local-file-access'
-import { AGENT_SESSION_ATTACHMENT_MAX_BYTES } from '../../../../../../shared/agent-session/agent-session-attachments'
+import { isPadorca } from '@/web/padorca/mode'
+import { chatAttachmentMaxBytes } from '@/web/padorca/attachment-limits'
 import {
   addIntakeRefusals,
   type IntakeRefusalInput
@@ -117,7 +118,10 @@ export async function attachNativeChatLocalAttachmentPaths(args: {
           chips.drop(entry.chipId)
           continue
         }
-        if (owner.kind === 'runtime-session' && stats.size > AGENT_SESSION_ATTACHMENT_MAX_BYTES) {
+        if (
+          (owner.kind === 'runtime-session' || (isPadorca && browserFile)) &&
+          stats.size > chatAttachmentMaxBytes
+        ) {
           refused.push({ kind: 'over-limit', name: basename(entry.path) })
           chips.drop(entry.chipId)
           releaseBrowserAttachmentFiles([entry.path])

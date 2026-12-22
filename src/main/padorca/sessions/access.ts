@@ -14,7 +14,11 @@ import { botSession, initBotStore } from '../bots/store'
 import { RuntimeError, type RuntimeContext } from '../context'
 
 export function initSessions(db: DatabaseSync): void {
-  db.exec(`CREATE TABLE IF NOT EXISTS padorca_session_tabs (
+  db.exec(`CREATE TABLE IF NOT EXISTS padorca_removed_worktree_sessions (
+    projectId TEXT NOT NULL, agentId TEXT NOT NULL, sessionId TEXT NOT NULL, cwd TEXT NOT NULL,
+    PRIMARY KEY (projectId, agentId, sessionId)
+  );
+  CREATE TABLE IF NOT EXISTS padorca_session_tabs (
     scope TEXT NOT NULL, native_id TEXT NOT NULL, tab_id TEXT NOT NULL,
     session_id TEXT, external_id TEXT, fingerprint TEXT, hidden INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (scope, native_id), UNIQUE (scope, session_id), UNIQUE (scope, tab_id)
@@ -131,17 +135,20 @@ export function reserveChat(
   ctx: RuntimeContext,
   nativeId: string,
   tabId: string,
-  fingerprint: string
+  fingerprint: string,
+  replayOnly = false
 ) {
   if (nativeId.startsWith('ses_') || ctx.agent.id !== ctx.agentId) {
     conflict()
   }
   const key = scope(ctx)
-  const created = ctx.db
-    .prepare(`INSERT INTO padorca_session_tabs
+  const created =
+    !replayOnly &&
+    ctx.db
+      .prepare(`INSERT INTO padorca_session_tabs
     (scope, native_id, tab_id, external_id, fingerprint) VALUES (?, ?, ?, ?, ?)
     ON CONFLICT DO NOTHING`)
-    .run(key, nativeId, tabId, `padorca:${randomUUID()}`, fingerprint)
+      .run(key, nativeId, tabId, `padorca:${randomUUID()}`, fingerprint)
   const row = ctx.db
     .prepare(`SELECT external_id, fingerprint, session_id FROM padorca_session_tabs
     WHERE scope = ? AND native_id = ?`)
@@ -151,7 +158,7 @@ export function reserveChat(
   }
   return {
     externalId: row.external_id,
-    retry: !created.changes,
+    retry: !created || !created.changes,
     sessionId: typeof row.session_id === 'string' ? row.session_id : null,
     bind(session: Session) {
       if (!onAgent(ctx, session) || session.externalId !== row.external_id) {

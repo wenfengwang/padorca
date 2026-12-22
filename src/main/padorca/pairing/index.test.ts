@@ -4,21 +4,23 @@ import { setup } from '../auth/session-lifetime.test-fixture'
 import type { RuntimePairing } from './index'
 
 test('only an explicit same-origin request for an authorized agent can mint a runtime offer', async () => {
-  const { login, send, state, created } = await setup()
+  const { login, send, state, created, seedInitialHost } = await setup()
+  await seedInitialHost()
   const { session } = await login()
   const path = '/api/pairing'
-  const body = { agentId: 'agt_mine' }
+  const body = { agentId: 'agt_mine', userId: 'user_alice', projectId: 'prj_mine' }
   expect((await send(path, '', body)).status).toBe(401)
   expect((await send(path, session, body, 'https://foreign.test')).status).toBe(403)
   expect((await send(`${path}?agentId=agt_other`, session, body)).status).toBe(400)
-  expect((await send(path, session, { ...body, userId: 'user_other' })).status).toBe(400)
+  expect((await send(path, session, { ...body, userId: 'user_other' })).status).toBe(403)
   expect((await send(path, session, {})).status).toBe(400)
-  expect((await send(path, session, { agentId: 'agt_other' })).status).toBe(403)
+  expect((await send(path, session, { agentId: 'agt_mine' })).status).toBe(400)
+  expect((await send(path, session, { ...body, agentId: 'agt_other' })).status).toBe(403)
   const response = await send(path, session, body)
   expect(response.status).toBe(200)
   expect(response.cacheControl).toBe('no-store')
   const result = JSON.parse(response.body)
-  expect(Object.keys(result)).toEqual(['pairingUrl'])
+  expect(result.agentId).toBe('agt_mine')
   const offer = decodePairingOffer(result.pairingUrl)
   expect(offer.v).toBe(2)
   expect(offer.scope).toBe('runtime')
@@ -139,13 +141,23 @@ test('automatic provisioning never claims SSH or substitutes a non-default provi
 
 test('a bearer authenticates only its own grant, user and host; first use ends offer expiry', async () => {
   const opened: RuntimePairing[] = []
-  const { login, send, upgrade, state } = await setup((_socket, _context, pairing) => {
-    opened.push(pairing)
-  })
+  const { login, send, upgrade, state, seedInitialHost } = await setup(
+    (_socket, _context, pairing) => {
+      opened.push(pairing)
+    }
+  )
+  await seedInitialHost()
   const { session } = await login()
+  const owner = { userId: 'user_alice', projectId: 'prj_mine' }
+  const created = await send('/api/agents', session, {
+    ...owner,
+    requestId: crypto.randomUUID(),
+    name: 'Second'
+  })
+  const secondId = JSON.parse(created.body).id
   const agent = 'agt_mine'
   async function issue(cookie = session, agentId = agent) {
-    const response = await send('/api/pairing', cookie, { agentId })
+    const response = await send('/api/pairing', cookie, { ...owner, agentId })
     expect(response.status).toBe(200)
     return decodePairingOffer(JSON.parse(response.body).pairingUrl)
   }
@@ -160,16 +172,18 @@ test('a bearer authenticates only its own grant, user and host; first use ends o
 
   const active = await issue()
   const pending = await issue()
-  const second = await issue(session, 'agt_second')
+  const second = await issue(session, secondId)
   expect(pending.publicKeyB64 === active.publicKeyB64).toBe(true)
   expect(second.publicKeyB64 === active.publicKeyB64).toBe(false)
   expect(pending.deviceToken === active.deviceToken).toBe(false)
   const accept = (pairing: RuntimePairing) => pairing.resolveAuthenticatedDevice(active.deviceToken)
-  expect(accept(await open(session, 'agt_second')) === null).toBe(true)
+  expect(accept(await open(session, secondId)) === null).toBe(true)
   state.userId = 'user_bob'
   const bob = (await login()).session
-  await issue(bob)
-  expect(accept(await open(bob)) === null).toBe(true)
+  expect(
+    (await send('/api/pairing', bob, { ...owner, userId: state.userId, agentId: agent })).status
+  ).toBe(403)
+  expect(await upgrade(bob, agent)).toBe(403)
   state.userId = 'user_alice'
   state.grantId = 'grt_second'
   const alternate = (await login()).session

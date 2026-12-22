@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto'
 import { posix } from 'node:path'
 import { z } from 'zod'
 import { lazyZodSchema } from '../../../shared/schema/lazy-zod-schema'
@@ -13,13 +12,13 @@ import {
   publicRepo,
   register,
   resolveRepositoryCheckout,
-  saveMetadata,
-  type RegisteredRepo
+  saveMetadata
 } from './catalog'
 import { assertOrdinaryWorkspace } from './folder-workspaces'
 import { catalog, historyFolders, lookupWorkspace } from './session-folders'
 import { setRootUsage } from './root-usage'
-import { noManagedTerminal } from './terminals'
+import { createWorktree, searchRefs } from './worktree-creation'
+import { previewNestedRemoval, removeWorktree } from './worktree-removal'
 import {
   directoryInput,
   git,
@@ -32,19 +31,12 @@ import {
   scan,
   selector,
   stdout,
-  unsupported,
   verifyPaths
 } from './sandbox'
 
 const kind = lazyZodSchema(() => z.enum(['git', 'folder']).optional())
 const name = lazyZodSchema(() => z.string().trim().min(1).max(256))
-export const ref = lazyZodSchema(() =>
-  z
-    .string()
-    .max(256)
-    .regex(/^[\p{L}\p{N}_][\p{L}\p{N}_./-]*$/u)
-    .refine((item) => !item.includes('..') && !item.includes('//'))
-)
+export { ref, refs } from './worktree-creation'
 
 async function gitAvailable(ctx: RuntimeContext): Promise<boolean> {
   try {
@@ -92,101 +84,6 @@ async function addRepo(ctx: RuntimeContext, value: unknown, create: boolean) {
   return { repo: publicRepo(repo) }
 }
 
-export async function refs(ctx: RuntimeContext, repo: RegisteredRepo) {
-  if (repo.kind !== 'git') {
-    unsupported('This folder is not a Git repository.')
-  }
-  return stdout(
-    await git(ctx, repo.cwd, ['for-each-ref', '--format=%(refname)', 'refs/heads', 'refs/remotes']),
-    'Cannot read local Git refs.'
-  )
-    .split('\n')
-    .filter(Boolean)
-}
-
-function refuseStartup(p: Record<string, unknown>) {
-  if (
-    Object.keys(p).some((key) => key.startsWith('startup') && p[key] != null) ||
-    p.createdWithAgent ||
-    p.agent ||
-    p.command ||
-    p.launchAgent ||
-    p.launchConfig
-  ) {
-    noManagedTerminal()
-  }
-  if (
-    p.sparseCheckout ||
-    p.pushTarget ||
-    p.selectedGitMemberIds ||
-    p.memberBaseBranches ||
-    p.runHooks ||
-    p.setupDecision === 'run' ||
-    p.parentWorkspace ||
-    p.parentWorktree ||
-    p.crossStoreParent ||
-    p.clientMutationReplayOnly
-  ) {
-    unsupported('This worktree creation option is not supported.')
-  }
-}
-
-const createWorktree: RuntimeCall = async (ctx, value) => {
-  const p = params(ctx, value)
-  refuseStartup(p)
-  const repo = await getRepo(ctx, p.repo)
-  if (repo.kind !== 'git') {
-    unsupported('A Git checkout is required to create a worktree.')
-  }
-  const intent = parse(
-    z.enum(['open-existing', 'open-existing-v2', 'create-new', 'create-exact']).optional(),
-    p.branchIntent
-  )
-  const existing = intent === 'open-existing' || intent === 'open-existing-v2'
-  const branch = parse(
-    ref,
-    p.branchNameOverride ??
-      p.name ??
-      (existing ? p.baseBranch : `workspace-${randomUUID().slice(0, 8)}`)
-  )
-  const base = parse(ref, p.baseBranch || 'HEAD')
-  const updates = parse(metadata, p)
-  const start = existing ? `refs/heads/${branch}` : base
-  const oid = stdout(
-    await git(ctx, repo.cwd, ['rev-parse', '--verify', `${start}^{commit}`]),
-    'Git could not resolve a starting commit.'
-  ).trim()
-  if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(oid)) {
-    invalid('Invalid Git commit.')
-  }
-  const slug = branch.replaceAll('/', '-').slice(0, 64)
-  const path = posix.join(repo.root, `padorca-${slug}-${randomUUID().slice(0, 8)}`)
-  const args = [
-    'worktree',
-    'add',
-    ...(existing ? [] : ['-b', branch]),
-    '--',
-    path,
-    existing ? branch : oid
-  ]
-  stdout(
-    await git(ctx, repo.cwd, args),
-    'Could not create the Git worktree. Check the branch and working directory.'
-  )
-  const worktree = (await checkouts(ctx, repo)).find(
-    (item) => item.path === path && item.branch === `refs/heads/${branch}`
-  )
-  if (!worktree) {
-    throw new RuntimeError('command_failed', 'Git did not register the expected worktree.')
-  }
-  const createdAt = Date.now()
-  const saved = { ...updates, baseRef: base, createdAt, lastActivityAt: createdAt }
-  saveMetadata(ctx, worktree.id, saved)
-  publishClientEvent(ctx, { type: 'worktreesChanged', repoId: repo.id })
-  publishTabsChanged(ctx)
-  return { worktree: { ...worktree, ...saved }, lineage: null, warnings: [] }
-}
-
 export const repositoryCalls: Record<string, RuntimeCall> = {
   'preflight.check': async (ctx) => ({
     git: { installed: await gitAvailable(ctx) },
@@ -204,17 +101,7 @@ export const repositoryCalls: Record<string, RuntimeCall> = {
   'repo.show': async (ctx, p) => ({ repo: publicRepo(await getRepo(ctx, params(ctx, p).repo)) }),
   'repo.add': (ctx, p) => addRepo(ctx, p, false),
   'repo.create': (ctx, p) => addRepo(ctx, p, true),
-  'repo.searchRefs': async (ctx, value) => {
-    const p = params(ctx, value)
-    const repo = await getRepo(ctx, p.repo)
-    const query = parse(z.string().max(256), p.query).toLowerCase()
-    const limit = parse(z.int().positive().max(10000), p.limit ?? 100)
-    const matches = (await refs(ctx, repo))
-      .filter((item) => p.namespace !== 'remote' || item.startsWith('refs/remotes/'))
-      .map((item) => item.replace(/^refs\/(?:heads|remotes)\//, ''))
-      .filter((item) => item.toLowerCase().includes(query))
-    return { refs: matches.slice(0, limit), truncated: matches.length > limit }
-  },
+  'repo.searchRefs': searchRefs,
   'repo.baseRefDefault': async (ctx, p) => {
     const repo = await getRepo(ctx, params(ctx, p).repo)
     if (repo.kind === 'folder') {
@@ -229,9 +116,13 @@ export const repositoryCalls: Record<string, RuntimeCall> = {
   },
   'worktree.list': async (ctx, value) => {
     const p = params(ctx, value)
-    const rows = p.repo
-      ? await checkouts(ctx, await getRepo(ctx, p.repo))
-      : await scan(await listRepos(ctx), (repo) => checkouts(ctx, repo))
+    const id = p.repo ? parse(selector, p.repo).replace(/^id:/, '') : undefined
+    const historical = historyFolders(ctx).map(({ worktree }) => worktree)
+    const rows = !id
+      ? [...(await scan(await listRepos(ctx), (repo) => checkouts(ctx, repo))), ...historical]
+      : id.startsWith('history-')
+        ? historical.filter((worktree) => worktree.repoId === id)
+        : await checkouts(ctx, await getRepo(ctx, id))
     const limit = parse(z.int().positive(), p.limit ?? 10000)
     return {
       worktrees: rows.slice(0, limit),
@@ -280,6 +171,8 @@ export const repositoryCalls: Record<string, RuntimeCall> = {
     worktree: await lookupWorkspace(ctx, parse(selector, params(ctx, p).worktree))
   }),
   'worktree.create': createWorktree,
+  'worktree.previewNestedRemoval': previewNestedRemoval,
+  'worktree.rm': removeWorktree,
   'worktree.lineageList': async () => ({
     lineage: {},
     workspaceLineage: {},
@@ -294,8 +187,10 @@ export const repositoryCalls: Record<string, RuntimeCall> = {
     return { worktree: { ...worktree, ...updates } }
   },
   'worktree.activate': async (ctx, p) => {
-    const { worktree } = await resolveRepositoryCheckout(ctx, params(ctx, p).worktree)
-    saveMetadata(ctx, worktree.id, { isUnread: false, lastActivityAt: Date.now() })
+    const worktree = await lookupWorkspace(ctx, parse(selector, params(ctx, p).worktree))
+    if (!worktree.unavailable) {
+      saveMetadata(ctx, worktree.id, { isUnread: false, lastActivityAt: Date.now() })
+    }
     return {
       worktreeId: worktree.id,
       repoId: worktree.repoId,

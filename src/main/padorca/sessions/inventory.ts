@@ -41,7 +41,7 @@ export async function requireWorkspace(ctx: RuntimeContext, session: Session): P
   if (home) {
     await verifyHome(ctx, home.bot)
   }
-  const workspace = await resolveSessionWorkspace(ctx, session.cwd)
+  const workspace = await resolveSessionWorkspace(ctx, session.cwd, session.id)
   if (
     !workspace ||
     workspace.unavailable ||
@@ -56,23 +56,49 @@ export async function requireWorkspace(ctx: RuntimeContext, session: Session): P
   }
 }
 
-async function inventory(ctx: RuntimeContext) {
+export async function inventory(ctx: RuntimeContext) {
   const query = ctx.agent.sessions.list({ limit: 200 }, { signal: ctx.signal })
   const { watchCursor } = await query
   const sessions = (await query.all()).filter(
     (session) => belongs(ctx, session) && nativeAgent(session.harness, ctx.clientCapabilities)
   )
-  const workspaces = await listWorkspaces(ctx, sessions.map(cwd))
-  const workspaceByPath = new Map(workspaces.map((workspace) => [workspace.cwd, workspace.id]))
-  return { sessions, workspaces, workspaceByPath, watchCursor }
+  const removed = new Set(
+    ctx.db
+      .prepare(`SELECT sessionId FROM padorca_removed_worktree_sessions
+    WHERE projectId=? AND agentId=?`)
+      .all(ctx.projectId, ctx.agentId)
+      .map((row) => String(row.sessionId))
+  )
+  const workspaces = await listWorkspaces(
+    ctx,
+    sessions.filter((item) => !removed.has(item.id)).map(cwd),
+    sessions.filter((item) => removed.has(item.id)).map(cwd)
+  )
+  const current = new Map(
+    workspaces.filter((item) => !item.unavailable).map((item) => [item.cwd, item.id])
+  )
+  const history = new Map(
+    workspaces.filter((item) => item.unavailable).map((item) => [item.cwd, item.id])
+  )
+  const workspaceBySession = new Map<string, string>()
+  for (const session of sessions) {
+    const path = cwd(session)
+    const id = removed.has(session.id)
+      ? history.get(path)
+      : (current.get(path) ?? history.get(path))
+    if (id) {
+      workspaceBySession.set(session.id, id)
+    }
+  }
+  return { sessions, workspaces, workspaceBySession, watchCursor }
 }
 
 export async function listSessionInventory(ctx: RuntimeContext) {
-  const { sessions, workspaces, workspaceByPath } = await inventory(ctx)
+  const { sessions, workspaces, workspaceBySession } = await inventory(ctx)
   const existing = sessionTabs(ctx)
   const tabs = new Map<string, RuntimeMobileSessionAgentTab[]>(workspaces.map(({ id }) => [id, []]))
   for (const session of sessions) {
-    const workspaceId = workspaceByPath.get(cwd(session))
+    const workspaceId = workspaceBySession.get(session.id)
     const tab = existing.get(session.id)
     const agent = nativeAgent(session.harness)
     if (!workspaceId || tab?.hidden || !agent) {
@@ -104,7 +130,7 @@ export async function closeSessionTab(ctx: RuntimeContext, nativeId: string): Pr
 export async function reveal(ctx: RuntimeContext, sessionId: string) {
   const { session } = await openChat(ctx, sessionId)
   const agent = nativeAgent(session.harness)
-  const workspaceId = (await resolveSessionWorkspace(ctx, session.cwd))?.id
+  const workspaceId = (await resolveSessionWorkspace(ctx, session.cwd, session.id))?.id
   if (!workspaceId || !agent) {
     throw new RuntimeError(
       'agent_session_workspace_removed',
@@ -154,11 +180,11 @@ export async function watchSessionTabs(
   ctx: RuntimeContext,
   emit?: (value: AgentSessionStatusEvent) => void
 ) {
-  const { sessions, workspaceByPath, watchCursor } = await inventory(ctx)
+  const { sessions, workspaceBySession, watchCursor } = await inventory(ctx)
   const known = new Map<string, AgentSessionStatusSummary>()
   const aliases = sessionTabs(ctx)
   for (const session of sessions) {
-    const workspaceId = workspaceByPath.get(cwd(session))
+    const workspaceId = workspaceBySession.get(session.id)
     if (workspaceId) {
       known.set(
         session.id,
@@ -190,13 +216,13 @@ export async function watchSessionTabs(
       }
       const { session } = update
       const prior = known.get(session.id)
-      if (!workspaceByPath.has(cwd(session))) {
-        const workspace = await resolveSessionWorkspace(ctx, session.cwd)
+      if (!workspaceBySession.has(session.id)) {
+        const workspace = await resolveSessionWorkspace(ctx, session.cwd, session.id)
         if (workspace) {
-          workspaceByPath.set(workspace.cwd, workspace.id)
+          workspaceBySession.set(session.id, workspace.id)
         }
       }
-      const workspaceId = workspaceByPath.get(cwd(session))
+      const workspaceId = workspaceBySession.get(session.id)
       if (!workspaceId) {
         continue
       }

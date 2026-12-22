@@ -9,7 +9,7 @@ import {
 } from '../../../shared/agent-session/agent-session-wire'
 import type { RuntimeContext } from '../context'
 import { checked, openChat, snapshot, type OpenChat } from './access'
-import { FENCE, currentWork, lifecycle, type Projected } from './projection'
+import { FENCE, currentWork, lifecycle, messageId, type Projected } from './projection'
 import { requestsMarker } from './questions'
 import { Timeline } from './timeline'
 
@@ -216,5 +216,25 @@ export async function subscribe(
   }
   if (!ctx.signal.aborted) {
     emit({ type: 'end' })
+  }
+}
+
+export async function sendRecorded(
+  ctx: RuntimeContext,
+  sessionId: string,
+  clientMessageId: string
+) {
+  const chat = await openChat(ctx, sessionId)
+  const input = await recordedInput(
+    ctx,
+    chat,
+    await snapshot(ctx, chat),
+    messageId(ctx, sessionId, clientMessageId)
+  )
+  return {
+    recorded:
+      input?.actor.kind === 'user' &&
+      input.actor.id === ctx.userId &&
+      input.message.metadata.padorcaClientMessageId === clientMessageId
   }
 }

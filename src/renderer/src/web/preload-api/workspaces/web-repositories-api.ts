@@ -14,6 +14,8 @@ import {
   requireActiveEnvironment
 } from '../../runtime/client/web-runtime-session'
 import { noopUnsubscribe } from '../web-storage'
+import { isPadorca } from '../../padorca/mode'
+import { createPadorcaCloneApi } from './web-repository-clone'
 
 export function createReposApi(): NonNullable<Partial<PreloadApi>['repos']> {
   return {
@@ -77,6 +79,7 @@ export function createReposApi(): NonNullable<Partial<PreloadApi>['repos']> {
     getDefaultCreateProjectParent: async () =>
       getRuntimeDefaultCreateProjectParent(requireActiveEnvironment().id, 15_000),
     onCloneProgress: () => noopUnsubscribe,
+    ...(isPadorca ? createPadorcaCloneApi() : {}),
     getBaseRefDefault: async ({ repoId }) =>
       callRuntimeResult('repo.baseRefDefault', { repo: repoId }),
     searchBaseRefs: async ({ repoId, query, limit }) =>

@@ -11,7 +11,7 @@ import { verifyRemotePairingRuntimeStatus } from '../../../../../shared/remote-r
 import type { RuntimeRpcResponse } from '../../../../../shared/remote-runtime/rpc/runtime-rpc-envelope'
 import type { RuntimeStatus } from '../../../../../shared/remote-runtime/session-graph/runtime-session-contracts'
 import { parseWebPairingInput } from '../../pairing/web-pairing'
-import { isAllowedRuntimeEndpoint, rememberHostChoice } from '../../padorca/session'
+import { isAllowedRuntimeEndpoint, isPadorca, rememberHostChoice } from '../../padorca/session'
 import { WebRuntimeClient } from '../../runtime/client/web-runtime-client'
 import { isWebRuntimeUnauthorizedError } from '../../runtime/client/web-runtime-client-error'
 import {
@@ -48,7 +48,7 @@ export function createRuntimeEnvironmentsApi(): PreloadApi['runtimeEnvironments'
     },
     addFromPairingCode: async ({ name, pairingCode }) => {
       const offer = parseWebPairingInput(pairingCode)
-      if (!offer || !isAllowedRuntimeEndpoint(offer.endpoint)) {
+      if (isPadorca || !offer || !isAllowedRuntimeEndpoint(offer.endpoint)) {
         throw new Error('Invalid Orca pairing code.')
       }
       const previousEnvironment = webRuntimeState.activeEnvironment
@@ -64,6 +64,16 @@ export function createRuntimeEnvironmentsApi(): PreloadApi['runtimeEnvironments'
     },
     verifyAndAddFromPairingCode: async ({ name, pairingCode, allowLoopback }) => {
       const parsed = parseHostAccessLink(pairingCode)
+      if (isPadorca) {
+        return {
+          ok: false,
+          kind: 'access-link-invalid',
+          message: translate(
+            'web.padorca.linkError',
+            'This link can’t be used with your current connection. Open a valid link after signing in.'
+          )
+        }
+      }
       if (!parsed.ok) {
         return {
           ok: false,

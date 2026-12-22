@@ -2,6 +2,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { z } from 'zod'
 import { lazyZodSchema } from '../../../shared/schema/lazy-zod-schema'
+import { readGitHubConfig } from '../github/config'
 import { isAgentId } from './agents'
 import { grantBody, subjectPattern } from './oauth'
 
@@ -72,6 +73,7 @@ export function readConfig(env: NodeJS.ProcessEnv) {
     host,
     port,
     publicUrl,
+    github: readGitHubConfig(env),
     hostBinding: readHostBinding(publicUrl.origin, env.PADORCA_HOST_BINDING),
     issuer: endpoint('PADORCA_CLERK_OAUTH_ISSUER', true),
     clientId: required('PADORCA_CLERK_OAUTH_CLIENT_ID'),

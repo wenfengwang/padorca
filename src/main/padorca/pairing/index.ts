@@ -1,7 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
 import nacl from 'tweetnacl'
-import { z } from 'zod'
-import { lazyZodSchema } from '../../../shared/schema/lazy-zod-schema'
 import { PAIRING_OFFER_VERSION } from '../../../shared/remote-runtime/pairing/mobile-relay-pairing-offer'
 import { encodePairingOffer } from '../../../shared/remote-runtime/pairing/pairing'
 import type { E2EEChannelOptions } from '../../runtime/rpc/mobile/e2ee/e2ee-channel'
@@ -16,9 +14,10 @@ import {
   stripPlaintextTokensForDisk
 } from '../../runtime/rpc/server/pairing/device-token-hash'
 import type { Identity } from '../auth'
-import { assertAgent, createInitialHosts, isAgentId } from '../auth/agents'
+import type { Hosts } from '../auth/agents'
 import type { Config } from '../auth/config'
-import { grantBody, RequestError, subjectPattern } from '../auth/oauth'
+import { pairingRequest } from '../auth/host-routes'
+import { RequestError } from '../auth/oauth'
 import { createSealer } from '../auth/store'
 
 export type RuntimePairing = Pick<
@@ -26,22 +25,12 @@ export type RuntimePairing = Pick<
   'serverSecretKey' | 'resolveAuthenticatedDevice' | 'resolveAuthenticatedDeviceKey'
 > & { assertPaired(): void }
 
-const pairingInput = lazyZodSchema(() =>
-  z.union([
-    z.strictObject({ agentId: z.string().refine(isAgentId) }),
-    z.strictObject({
-      initial: z.literal(true),
-      userId: z.string().regex(subjectPattern),
-      projectId: grantBody.shape.projectId
-    })
-  ])
-)
 const OFFER_TTL_MS = 10 * 60_000
 const unpaired = () => new RequestError(403, 'unpaired', 'Runtime pairing required.')
 export const runtimePath = (agentId: string) =>
   `/api/runtime?agentId=${encodeURIComponent(agentId)}`
 
-export function createPairings(db: DatabaseSync, config: Config) {
+export function createPairings(db: DatabaseSync, config: Config, hosts: Hosts) {
   db.exec(`CREATE TABLE IF NOT EXISTS padorca_pairing_hosts (
     id TEXT PRIMARY KEY, sealed BLOB NOT NULL
   ) STRICT;
@@ -50,7 +39,6 @@ export function createPairings(db: DatabaseSync, config: Config) {
     expires INTEGER, sealed BLOB NOT NULL
   ) STRICT;
   CREATE INDEX IF NOT EXISTS padorca_pairing_owner ON padorca_pairing_devices (grant_key, agent_id)`)
-  const initialHost = createInitialHosts(db, config)
   const sealer = createSealer(config)
   const readHost = db.prepare('SELECT sealed FROM padorca_pairing_hosts WHERE id = ?')
   const readDevice = db.prepare(`SELECT sealed FROM padorca_pairing_devices
@@ -82,19 +70,8 @@ export function createPairings(db: DatabaseSync, config: Config) {
   }
 
   async function issue(user: Identity, body: unknown, signal: AbortSignal) {
-    const input = pairingInput.safeParse(body)
-    if (!input.success) {
-      throw new RequestError(400, 'bad_request', 'Invalid request.')
-    }
-    if ('agentId' in input.data) {
-      await assertAgent(user, input.data.agentId, signal)
-      signal.throwIfAborted()
-      return offer(user, input.data.agentId)
-    }
-    if (user.userId !== input.data.userId || user.projectId !== input.data.projectId) {
-      throw new RequestError(403, 'account_changed', 'The signed-in account or project changed.')
-    }
-    const agentId = await initialHost(user, signal)
+    const target = pairingRequest(user, body)
+    const agentId = await hosts.pairingTarget(user, target, signal)
     signal.throwIfAborted()
     user.assertLive()
     return { ...offer(user, agentId), agentId }
@@ -200,5 +177,9 @@ export function createPairings(db: DatabaseSync, config: Config) {
     db.prepare('DELETE FROM padorca_pairing_devices WHERE grant_key = ?').run(grantKey)
   }
 
-  return { issue, connection, revokeGrant }
+  function revokeHost(agentId: string) {
+    db.prepare('DELETE FROM padorca_pairing_devices WHERE agent_id = ?').run(agentId)
+  }
+
+  return { issue, connection, revokeGrant, revokeHost }
 }

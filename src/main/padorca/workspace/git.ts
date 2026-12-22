@@ -16,8 +16,15 @@ import type {
 import {
   GitDiff,
   GitBranchCompare,
-  GitBranchDiff
-} from '../../../shared/rpc-contract/source-control/git-core-params'
+  GitBranchDiff,
+  GitCommit,
+  GitPush,
+  GitTargetedRemote
+} from '../../../shared/rpc-contract/source-control/git-params'
+import { publishClientEvent } from '../bootstrap/tab-changes'
+import { cloneCalls } from './git-clone'
+import { checkoutConfig, runGit, verifyGitMetadata } from './git-command'
+import { changeIndex, commit, syncRemote, type IndexAction, type RemoteAction } from './git-writes'
 import { RuntimeError, type RuntimeCall, type RuntimeContext } from '../context'
 import { branchChanges, branchCompare, mergeBase } from './branch-compare'
 import { resolveRepositoryCheckout } from './catalog'
@@ -57,14 +64,18 @@ async function checkout(ctx: RuntimeContext, worktree: unknown) {
 async function status(
   ctx: RuntimeContext,
   cwd: string,
-  includeIgnored = false
+  includeIgnored = false,
+  checked = false
 ): Promise<GitStatusResult> {
+  if (!checked) {
+    await checkoutConfig(ctx, cwd)
+  }
   const args = ['status', '--porcelain=v2', '--branch', '--untracked-files=all']
   if (includeIgnored) {
     args.push('--ignored')
   }
   const parser = new StatusPorcelainParser()
-  parser.update(stdout(await git(ctx, cwd, args), 'Cannot read Git status.'), 0)
+  parser.update(stdout(await runGit(ctx, cwd, args), 'Cannot read Git status.'), 0)
   parser.finish()
   const entries: GitStatusEntry[] = parser.statusRecords.map((item) => {
     if (item.type === 'entry') {
@@ -146,7 +157,73 @@ const diff: RuntimeCall = async (ctx, value) => {
   return diffContent(originalContent, await readBytes(ctx, location, stat.size), p.encoding)
 }
 
+export { gitStreams } from './git-clone'
+
+const mutating = new Set<string>()
+
+function mutationKey(ctx: RuntimeContext, cwd: string) {
+  return JSON.stringify([ctx.projectId, ctx.agentId, cwd])
+}
+
+function write(action: IndexAction | RemoteAction | 'commit'): RuntimeCall {
+  return async (ctx, value) => {
+    const p = params(ctx, value)
+    const { repo, worktree } = await checkout(ctx, p.worktree)
+    const key = mutationKey(ctx, repo.cwd)
+    if (mutating.has(key)) {
+      throw new RuntimeError('busy', 'Another Git operation is running in this repository.')
+    }
+    mutating.add(key)
+    try {
+      await verifyGitMetadata(ctx, repo)
+      const config = await checkoutConfig(ctx, worktree.cwd)
+      switch (action) {
+        case 'commit':
+          return await commit(ctx, worktree.cwd, parse(GitCommit, p).message)
+        case 'fetch':
+        case 'pull':
+        case 'fastForward':
+        case 'push':
+          return await syncRemote(
+            ctx,
+            worktree,
+            config,
+            action,
+            action === 'push' ? parse(GitPush, p) : parse(GitTargetedRemote, p)
+          )
+        case 'stage':
+        case 'bulkStage':
+        case 'unstage':
+        case 'bulkUnstage': {
+          const { entries } = await status(ctx, worktree.cwd, false, true)
+          return await changeIndex(ctx, worktree, entries, action, p)
+        }
+      }
+    } finally {
+      mutating.delete(key)
+      publishClientEvent(ctx, { type: 'gitStatusChanged', repoId: repo.id })
+      if (action === 'commit' || action === 'pull' || action === 'fastForward') {
+        publishClientEvent(ctx, { type: 'worktreesChanged', repoId: repo.id })
+      }
+    }
+  }
+}
+
 export const gitCalls: Record<string, RuntimeCall> = {
+  ...cloneCalls,
+  'git.stage': write('stage'),
+  'git.bulkStage': write('bulkStage'),
+  'git.unstage': write('unstage'),
+  'git.bulkUnstage': write('bulkUnstage'),
+  'git.commit': write('commit'),
+  'git.push': write('push'),
+  'git.pull': write('pull'),
+  'git.fetch': write('fetch'),
+  'git.fastForward': write('fastForward'),
+  'git.mutationInFlight': async (ctx, value) => {
+    const { repo } = await checkout(ctx, params(ctx, value).worktree)
+    return { inFlight: mutating.has(mutationKey(ctx, repo.cwd)) }
+  },
   'git.checkIgnored': async (ctx, value) => {
     const p = params(ctx, value)
     const paths = parse(z.array(selector).max(GIT_CHECK_IGNORE_RPC_PATH_LIMIT), p.paths)

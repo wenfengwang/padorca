@@ -3,7 +3,7 @@ import { posix } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { z } from 'zod'
 import { lazyZodSchema } from '../../../shared/schema/lazy-zod-schema'
-import { parseWorktreeList } from '../../../shared/git/worktrees/git-worktree-porcelain-parser'
+import { registeredWorktrees } from './worktree-registration'
 import { DEFAULT_REPO_BADGE_COLOR } from '../../../shared/repository/appearance/repo-badge-color'
 import type { Repo, RepoKind } from '../../../shared/repository/repo-types'
 import type { RuntimeWorktreeRecord } from '../../../shared/worktree/catalog/runtime-worktree-contracts'
@@ -14,7 +14,6 @@ import { RuntimeError, type RuntimeContext } from '../context'
 import { assertOrdinaryWorkspace, resolveFolder } from './folder-workspaces'
 import { visibleRepos } from './root-usage'
 import {
-  git,
   gitIdentity,
   inside,
   invalid,
@@ -26,7 +25,6 @@ import {
   scope,
   selector,
   statPath,
-  stdout,
   verifyPaths
 } from './sandbox'
 
@@ -258,36 +256,34 @@ export async function checkouts(
       })
     ]
   }
-  const args = ['worktree', 'list', '--porcelain']
-  let result = await git(ctx, repo.cwd, [...args, '-z'])
-  if (result.exitCode === 129) {
-    result = await git(ctx, repo.cwd, args)
-  }
-  const rows = parseWorktreeList(stdout(result, 'Cannot enumerate Git worktrees.'), {
-    nulDelimited: true
-  }).filter(
+  const rows = (await registeredWorktrees(ctx, repo)).filter(
     (item) =>
       !item.isBare &&
       !item.prunable &&
       (item.path === repo.root || item.path.startsWith(`${repo.root}/`))
   )
-  if (!rows.some((item) => item.isMainWorktree && item.path === repo.path)) {
-    invalid('Git checkout no longer matches the repository.')
-  }
   return scan(rows, async (info) => {
     if (selectedId && composeWorktreeId(repo.id, info.path) !== selectedId) {
       return []
     }
-    const entry = workspace(ctx, repo, info)
-    assertOrdinaryWorkspace(ctx, entry.cwd)
-    if (!entry.isMainWorktree) {
-      await verifyPaths(ctx, repo.root, [entry.cwd, posix.join(entry.cwd, '.git')])
-      if ((await gitIdentity(ctx, repo.root, entry.cwd)) !== repo.cwd) {
-        invalid('Git worktree no longer belongs to this repository.')
-      }
-    }
-    return [entry]
+    return [await verifiedCheckout(ctx, repo, info)]
   })
+}
+
+export async function verifiedCheckout(
+  ctx: RuntimeContext,
+  repo: RegisteredRepo,
+  info: GitWorktreeInfo
+) {
+  const entry = workspace(ctx, repo, info)
+  assertOrdinaryWorkspace(ctx, entry.cwd)
+  if (!entry.isMainWorktree) {
+    await verifyPaths(ctx, repo.root, [entry.cwd, posix.join(entry.cwd, '.git')])
+    if ((await gitIdentity(ctx, repo.root, entry.cwd)) !== repo.cwd) {
+      invalid('Git worktree no longer belongs to this repository.')
+    }
+  }
+  return entry
 }
 
 export async function resolveRepositoryCheckout(ctx: RuntimeContext, value: unknown) {

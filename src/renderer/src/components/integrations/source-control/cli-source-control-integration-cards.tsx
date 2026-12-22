@@ -1,4 +1,6 @@
 import { ExternalLink, Github, Gitlab, Terminal } from 'lucide-react'
+import { isPadorca } from '@/web/padorca/mode'
+import { PadorcaGitHubCard } from './PadorcaGitHubCard'
 import { Button } from '@/components/ui/button'
 import { defaultScopeHost } from '@/runtime/hosts/selection/default-creation-host'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
@@ -112,10 +114,11 @@ function ProviderAccountScopeDetails({
   )
 }
 
-export function GitHubIntegrationCard({
-  hostScope,
-  pickedPreflight
-}: ReviewProviderCardProps): React.JSX.Element {
+export function GitHubIntegrationCard(props: ReviewProviderCardProps): React.JSX.Element {
+  return isPadorca ? <PadorcaGitHubCard /> : <GitHubCliCard {...props} />
+}
+
+function GitHubCliCard({ hostScope, pickedPreflight }: ReviewProviderCardProps): React.JSX.Element {
   const t = useTranslate()
   const { statuses, unavailable, unreachableNote, canRecheck, host, refresh } =
     usePreflightCardStatuses('gh', pickedPreflight)

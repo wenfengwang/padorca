@@ -9,22 +9,25 @@ import {
   isDocumentPreview
 } from '../../../shared/file-preview/file-preview-kind'
 import { compareDiskWritePrecondition } from '../../../shared/file-write/file-write-disk-precondition'
-import { publishClientEvent } from '../bootstrap/tab-changes'
+import {
+  fileChanged,
+  fileMutations,
+  inspect,
+  protectedName,
+  workspacePath
+} from './file-operations'
+import { fileSearchCalls } from './file-search'
 import { RuntimeError, type RuntimeCall, type RuntimeContext } from '../context'
 import { resolveCheckout } from './catalog'
 import {
   childPath,
   directoryInput,
-  fileTarget,
   invalid,
   params,
   parse,
   readEntries,
-  run,
   sandboxRoot,
-  selector,
   statPath,
-  stdout,
   unsupported,
   verifyPaths
 } from './sandbox'
@@ -39,7 +42,7 @@ async function directory(ctx: RuntimeContext, cwd: string, markGitRepos = false)
   const entries: { name: string; isDirectory: boolean; isSymlink: boolean; isGitRepo?: true }[] =
     listed.flatMap((entry) => {
       const name = childPath(cwd, entry.path)
-      if (!name || name.includes('/')) {
+      if (!name || name.includes('/') || protectedName(name)) {
         return []
       }
       return [
@@ -67,9 +70,10 @@ async function directory(ctx: RuntimeContext, cwd: string, markGitRepos = false)
 
 async function target(ctx: RuntimeContext, input: unknown, allowRoot = false) {
   const p = params(ctx, input)
-  const { root, worktree } = await resolveCheckout(ctx, p.worktree)
-  const file = await fileTarget(ctx, root, worktree.cwd, p.relativePath, allowRoot)
-  return { ...file, p, worktree }
+  const { worktree } = await resolveCheckout(ctx, p.worktree)
+  const path = workspacePath(parse(z.string(), p.relativePath), allowRoot)
+  const stat = await inspect(ctx, worktree, path)
+  return { path, location: posix.join(worktree.cwd, path), stat, p, worktree }
 }
 
 export async function readBytes(
@@ -132,15 +136,15 @@ const precondition = lazyZodSchema(() =>
   })
 )
 
-function write(mode: 'create' | 'replace' | 'conditional'): RuntimeCall {
+function write(mode: 'replace' | 'conditional'): RuntimeCall {
   return async (ctx, value) => {
     const { p, location, stat, worktree } = await target(ctx, value)
-    const content = mode === 'create' ? '' : parse(z.string().max(maxFileBytes), p.content)
+    const content = parse(z.string().max(maxFileBytes), p.content)
     if (Buffer.byteLength(content) > maxFileBytes) {
       invalid('File is too large.')
     }
-    if (stat?.isDirectory || (mode === 'create' && stat)) {
-      invalid('The destination already exists.')
+    if (stat && (stat.isDirectory || !stat.writable)) {
+      invalid('Cannot write a directory or read-only file.')
     }
     if (content.includes('\0') || Buffer.from(content).toString('utf8') !== content) {
       invalid('Expected UTF-8 text.')
@@ -170,12 +174,7 @@ function write(mode: 'create' | 'replace' | 'conditional'): RuntimeCall {
       signal: ctx.signal,
       author: { id: ctx.userId }
     })
-    publishClientEvent(ctx, {
-      type: 'gitStatusChanged',
-      repoId: worktree.repoId,
-      worktreeIds: [worktree.id]
-    })
-    return { ok: true }
+    return fileChanged(ctx, worktree)
   }
 }
 
@@ -183,7 +182,7 @@ export const fileCalls: Record<string, RuntimeCall> = {
   'files.browseServerDir': async (ctx, value) => {
     const p = params(ctx, value)
     const root = await sandboxRoot(ctx)
-    const cwd = directoryInput(root, parse(z.string(), p.path ?? ''))
+    const cwd = workspacePath(directoryInput(root, parse(z.string(), p.path ?? '')), true)
     await verifyPaths(ctx, root, [cwd])
     return {
       resolvedPath: posix.join(root, cwd),
@@ -236,68 +235,6 @@ export const fileCalls: Record<string, RuntimeCall> = {
   },
   'files.write': write('replace'),
   'files.writeIfUnchanged': write('conditional'),
-  'files.createFile': write('create'),
-  'files.createDir': async (ctx, value) => {
-    const { location, stat } = await target(ctx, value)
-    if (stat) {
-      invalid('The destination already exists.')
-    }
-    stdout(await run(ctx, '.', ['mkdir', '--', location]), 'Cannot create the directory.')
-    return { ok: true }
-  },
-  'files.delete': async (ctx, value) => {
-    const { location, stat, worktree } = await target(ctx, value)
-    if (!stat) {
-      notFound()
-    }
-    if (stat.isDirectory) {
-      unsupported('Folder deletion is not supported.')
-    }
-    await ctx.agent.files.delete(
-      location,
-      { recursive: false },
-      { signal: ctx.signal, author: { id: ctx.userId } }
-    )
-    publishClientEvent(ctx, {
-      type: 'gitStatusChanged',
-      repoId: worktree.repoId,
-      worktreeIds: [worktree.id]
-    })
-    return { ok: true }
-  },
-  'files.listAll': async (ctx, value) => {
-    const p = params(ctx, value)
-    const { worktree } = await resolveCheckout(ctx, p.worktree)
-    const limit = parse(z.int().positive().max(50000), p.maxResults ?? 50000)
-    const exclude = parse(z.array(z.string()).max(512), p.excludePaths ?? [])
-    const candidates = parse(z.array(selector).max(50000).optional(), p.candidatePaths)
-    const included = candidates ? new Set(candidates) : undefined
-    const files = (await readEntries(ctx, worktree.cwd, true)).flatMap((entry) => {
-      if (entry.type !== 'file') {
-        return []
-      }
-      const path = childPath(worktree.cwd, entry.path)
-      if (
-        !path ||
-        (included && !included.has(path)) ||
-        exclude.some((dir) => path === dir || path.startsWith(`${dir}/`))
-      ) {
-        return []
-      }
-      return [
-        {
-          relativePath: path,
-          basename: posix.basename(path),
-          kind: filePreviewForPath(path) ? 'binary' : 'text'
-        }
-      ]
-    })
-    return {
-      files: files.slice(0, limit),
-      worktree: p.worktree,
-      rootPath: worktree.path,
-      totalCount: files.length,
-      truncated: files.length > limit
-    }
-  }
+  ...fileMutations,
+  ...fileSearchCalls
 }

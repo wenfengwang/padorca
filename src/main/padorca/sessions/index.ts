@@ -1,5 +1,13 @@
 import type { z } from 'zod'
+import { AI_VAULT_RUNTIME_CAPABILITY } from '../../../shared/ai-vault/contracts/ai-vault-runtime-capabilities'
 import type { RuntimeCapability } from '../../../shared/remote-runtime/protocol/protocol-version'
+import {
+  AttachmentReadParams,
+  AttachmentTextReadParams,
+  AttachmentUploadAppendParams,
+  AttachmentUploadIdParams,
+  AttachmentUploadStartParams
+} from '../../../shared/rpc-contract/structured-agent-session/agent-session-attachment-params'
 import { CurrentRequestsParams } from '../../../shared/rpc-contract/structured-agent-session/agent-session-current-requests-params'
 import {
   AgentsParams,
@@ -22,12 +30,15 @@ import { SendRecordedParams } from '../../../shared/rpc-contract/structured-agen
 import { RuntimeError, type RuntimeCall, type RuntimeContext, type RuntimeStream } from '../context'
 import { sessionSubscription } from '../transport/subscriptions'
 import { openChat, unsupported } from './access'
+import { readUpload, readUploadChunk } from './attachment-reads'
+import { abortUpload, appendUpload, commitUpload, startUpload } from './attachments'
 import { agents, modelCatalog, options, supports, watchAvailability } from './catalog'
 import { answer, cancel, rename, setOption } from './controls'
-import { history, subscribe } from './history'
+import { history, sendRecorded, subscribe } from './history'
 import { closeSessionTab, creationDirectory, reveal, watchSessionTabs } from './inventory'
-import { create, send, sendRecorded, verify } from './mutations'
+import { create, send, verify } from './mutations'
 import { currentRequests } from './questions'
+import { listWorkspaceHistory } from './workspace-history'
 
 export { initSessions } from './access'
 export { listSessionAgents } from './catalog'
@@ -39,6 +50,7 @@ export {
 } from './inventory'
 
 export const sessionCapabilities: RuntimeCapability[] = [
+  AI_VAULT_RUNTIME_CAPABILITY,
   'agent-session.structured.v1',
   'agent-session.structured.claude.v1',
   'agent-session.structured.client-launch-mode.v1',
@@ -53,6 +65,8 @@ export const sessionCapabilities: RuntimeCapability[] = [
   'agentSession.create.tab-id.v1',
   'agentSession.create.message.v1',
   'agent-session.send-recorded.v1',
+  'agent-session.attachments.v1',
+  'native-chat.text-attachment-read.v1',
   'agent-session.subscribe-installs-host.v1',
   'agent-session.status-feed.v1',
   'agent-session.turn-item.v1',
@@ -77,6 +91,13 @@ function call<T>(
 }
 
 export const sessionCalls: Record<string, RuntimeCall> = {
+  'aiVault.listSessions': listWorkspaceHistory,
+  'agentSessionAttachment.uploadStart': call(AttachmentUploadStartParams, startUpload),
+  'agentSessionAttachment.uploadAppend': call(AttachmentUploadAppendParams, appendUpload),
+  'agentSessionAttachment.uploadCommit': call(AttachmentUploadIdParams, commitUpload),
+  'agentSessionAttachment.uploadAbort': call(AttachmentUploadIdParams, abortUpload),
+  'agentSessionAttachment.read': call(AttachmentReadParams, readUpload),
+  'agentSessionAttachment.readTextChunk': call(AttachmentTextReadParams, readUploadChunk),
   'agentSession.agents': call(AgentsParams, agents),
   'agentSession.createSupport': call(CreateSupportParams, async (ctx, params) => {
     if (params.resumeFrom || !(await supports(ctx, params.agent))) {

@@ -39,7 +39,7 @@ export type StoredWebRuntimeEnvironment = Omit<PublicKnownRuntimeEnvironment, 'e
   }[]
 }
 
-const ENVIRONMENT_STORAGE_KEY = 'orca.web.runtimeEnvironment.v1'
+export const ENVIRONMENT_STORAGE_KEY = 'orca.web.runtimeEnvironment.v1'
 
 // Why memory: a session-only pairing's code must not outlive the page (#17399).
 let sessionEnvironment: StoredWebRuntimeEnvironment | null = null
@@ -107,7 +107,14 @@ export function readStoredWebRuntimeEnvironment(): StoredWebRuntimeEnvironment |
   }
 }
 
-export function saveStoredWebRuntimeEnvironment(environment: StoredWebRuntimeEnvironment): void {
+export function saveStoredWebRuntimeEnvironment(
+  environment: StoredWebRuntimeEnvironment,
+  select = false
+): void {
+  if (isPadorca && !select && readStoredWebRuntimeEnvironment()?.id !== environment.id) {
+    // Another tab switched servers or removed this pairing while an RPC was in flight.
+    return
+  }
   if (!isAllowedRuntimeEnvironment(environment)) {
     throw createWebRuntimeUnauthorizedError()
   }

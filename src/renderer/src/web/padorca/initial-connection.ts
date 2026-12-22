@@ -7,17 +7,24 @@ import {
   type WebPairingOffer
 } from '../pairing/web-pairing'
 import {
-  createStoredWebRuntimeEnvironment,
   hasStoredWebRuntimeEnvironment,
-  readStoredWebRuntimeEnvironment,
-  saveStoredWebRuntimeEnvironment
+  readStoredWebRuntimeEnvironment
 } from '../pairing/web-runtime-environment'
 import { WebRuntimeClient } from '../runtime/client/web-runtime-client'
 import {
   manuallyDisconnectedEnvironmentIds,
   webRuntimeState
 } from '../runtime/client/web-runtime-session'
-import { accountStorageName, authenticate, rememberHostChoice, runtimeEndpoint } from './session'
+import {
+  accountStorageName,
+  agentForEnvironment,
+  authenticate,
+  getPadorcaAccount,
+  rememberHostChoice,
+  runtimeEndpoint
+} from './session'
+import { finishGitHubRedirect } from './github'
+import { isCurrentSelection, leaveHost, selectionStamp, storeSelection } from './host-selection'
 
 const loginKey = 'padorca:login'
 
@@ -47,6 +54,9 @@ export function takeConnectionIntent(): ConnectionIntent {
     sessionStorage.removeItem(loginKey)
   } catch {
     pending = null
+  }
+  if (finishGitHubRedirect()) {
+    return 'restore'
   }
   if (location.search || location.hash) {
     const link = readPairingInputFromLocation(location) ?? ''
@@ -84,7 +94,8 @@ async function verifyLink(link: string, signal: AbortSignal) {
 
 async function requestHost(
   { userId, projectId }: Pick<PadorcaAccount, 'userId' | 'projectId'>,
-  signal: AbortSignal
+  signal: AbortSignal,
+  requested?: string
 ): Promise<WebPairingOffer | 'failed' | 'signed-out'> {
   const response = await fetch('/api/pairing', {
     method: 'POST',
@@ -94,7 +105,9 @@ async function requestHost(
     redirect: 'error',
     referrerPolicy: 'no-referrer',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ initial: true, userId, projectId }),
+    body: JSON.stringify(
+      requested ? { agentId: requested, userId, projectId } : { initial: true, userId, projectId }
+    ),
     signal
   })
   if (response.status === 401 || (response.status === 403 && !(await authenticate(signal)))) {
@@ -104,7 +117,12 @@ async function requestHost(
     return 'failed'
   }
   const { agentId, pairingUrl } = await response.json()
-  if (typeof agentId !== 'string' || !agentId || typeof pairingUrl !== 'string') {
+  if (
+    typeof agentId !== 'string' ||
+    !agentId ||
+    (requested && requested !== agentId) ||
+    typeof pairingUrl !== 'string'
+  ) {
     return 'failed'
   }
   if (!(await authenticate(signal))) {
@@ -118,6 +136,26 @@ async function requestHost(
     decision.offer.endpoint === runtimeEndpoint(agentId)
     ? decision.offer
     : 'failed'
+}
+
+export async function switchHost(id: string, signal: AbortSignal): Promise<void> {
+  const stamp = selectionStamp()
+  const switchTo = async () => {
+    const account = getPadorcaAccount()
+    if (!account.agents.some((item) => item.id === id && item.state !== 'lost')) {
+      throw new Error('Server unavailable.')
+    }
+    const offer = await requestHost(account, signal, id)
+    signal.throwIfAborted()
+    if (typeof offer === 'string' || stamp !== selectionStamp() || !isCurrentSelection()) {
+      throw new Error('Server changed.')
+    }
+    storeSelection(offer)
+    leaveHost()
+  }
+  return navigator.locks
+    ? navigator.locks.request(accountStorageName('initialPairing'), { signal }, switchTo)
+    : switchTo()
 }
 
 export async function openConnection(
@@ -152,6 +190,7 @@ export async function openConnection(
     ) {
       return 'disconnected'
     }
+    let target: string | undefined
     if (stored) {
       if (typeof intent === 'object') {
         const decision = decideWebPairingStartup({
@@ -166,21 +205,37 @@ export async function openConnection(
         rememberHostChoice('attempted')
         manuallyDisconnectedEnvironmentIds.delete(stored.id)
       }
-      return 'ready'
-    }
-    if (intent === 'restore' || (intent === 'login' && choice !== null)) {
-      return 'disconnected'
+      if (intent !== 'login') {
+        return 'ready'
+      }
+      target = agentForEnvironment(stored)
+      if (!target) {
+        return 'unavailable'
+      }
+    } else if (typeof intent !== 'object') {
+      if (choice?.startsWith('agt_')) {
+        target = choice
+      } else if (
+        intent === 'restore' ||
+        (intent === 'login' && choice !== null) ||
+        identity.initial === false
+      ) {
+        return 'disconnected'
+      }
     }
     if (location.search || location.hash) {
       return 'invalid-link'
     }
 
     // Consume the attempt before any request: an interrupted POST may already have created a host.
-    rememberHostChoice('attempted')
+    if (!target) {
+      rememberHostChoice('attempted')
+    }
+    const stamp = selectionStamp()
     const offer =
       typeof intent === 'object'
         ? await verifyLink(intent.link, signal).catch(() => null)
-        : await requestHost(identity, signal).catch(() => 'failed' as const)
+        : await requestHost(identity, signal, target).catch(() => 'failed' as const)
     if (!offer) {
       return 'invalid-link'
     }
@@ -188,20 +243,18 @@ export async function openConnection(
       return offer
     }
     signal.throwIfAborted()
-    if (localStorage.getItem(key) !== 'attempted' || manuallyDisconnectedEnvironmentIds.size) {
+    if (selectionStamp() !== stamp || manuallyDisconnectedEnvironmentIds.size) {
       return 'disconnected'
     }
     if (
-      hasStoredWebRuntimeEnvironment() ||
+      (!stored && hasStoredWebRuntimeEnvironment()) ||
       webRuntimeState.activeEnvironment ||
       location.search ||
       location.hash
     ) {
       return 'unavailable'
     }
-    saveStoredWebRuntimeEnvironment(
-      createStoredWebRuntimeEnvironment({ name: 'Orca Server', offer })
-    )
+    storeSelection(offer)
     return 'ready'
   }
   return navigator.locks ? navigator.locks.request(key, { signal }, connect) : connect()

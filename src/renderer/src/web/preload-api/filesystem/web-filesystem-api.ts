@@ -8,6 +8,8 @@ import type { RuntimeRpcResponse } from '../../../../../shared/remote-runtime/rp
 import type { RuntimeStatus } from '../../../../../shared/remote-runtime/session-graph/runtime-session-contracts'
 import type { SshConnectionState } from '../../../../../shared/remote-runtime/ssh/ssh-types'
 import { toRuntimeWorktreeSelector } from '../../../runtime/rpc/targets/runtime-worktree-selector'
+import { isPadorca } from '../../padorca/mode'
+import { listPadorcaFiles } from './padorca-file-list'
 import { createWebFileMutationMethods } from './web-file-mutation-methods'
 import { createWebRuntimeFilePreviewGrant } from './web-media-preview-grant'
 import { RUNTIME_CONNECTION_CHANGED_MESSAGE } from '../../runtime/client/web-runtime-request-registry'
@@ -37,6 +39,7 @@ import {
 
 export function createFileApi(): NonNullable<Partial<PreloadApi>['fs']> {
   const searches = new Map<string, AbortController>()
+  const listings = new Map<string, AbortController>()
   const grantRuntimeFilePreview = createWebRuntimeFilePreviewGrant()
   return {
     prepareDroppedPaths: async () => {
@@ -132,7 +135,11 @@ export function createFileApi(): NonNullable<Partial<PreloadApi>['fs']> {
         throw error
       }
     },
-    listFiles: async ({ rootPath, excludePaths }) => {
+    listFiles: async (args) => {
+      if (isPadorca) {
+        return listPadorcaFiles(args, listings)
+      }
+      const { rootPath, excludePaths } = args
       const file = await resolveRuntimeFilePath(rootPath)
       const result = await callRuntimeResult<{ files: { relativePath: string }[] }>(
         'files.listAll',
@@ -143,8 +150,8 @@ export function createFileApi(): NonNullable<Partial<PreloadApi>['fs']> {
       )
       return result.files.map((entry) => entry.relativePath)
     },
-    cancelListFiles: async () => {
-      // Runtime RPC owns its timeout; no host-side search cancellation exists here.
+    cancelListFiles: async ({ requestToken }) => {
+      listings.get(requestToken)?.abort()
     },
     cancelSearch: async ({ requestToken }) => {
       searches.get(requestToken)?.abort()
@@ -156,9 +163,13 @@ export function createFileApi(): NonNullable<Partial<PreloadApi>['fs']> {
         searches.set(args.requestToken, controller)
       }
       try {
+        const environment = isPadorca ? requireActiveEnvironment() : undefined
         const file = await resolveRuntimeFilePath(args.rootPath)
+        if (environment && (file.relativePath || args.connectionId)) {
+          throw new Error('Search must target a workspace on the active host.')
+        }
         const response = await callAbortableRuntimeEnvironment(
-          requireActiveEnvironment().id,
+          environment?.id ?? requireActiveEnvironment().id,
           'files.search',
           {
             worktree: toRuntimeWorktreeSelector(file.worktree.id),
@@ -171,7 +182,9 @@ export function createFileApi(): NonNullable<Partial<PreloadApi>['fs']> {
             maxResults: args.maxResults
           },
           15_000,
-          controller.signal
+          controller.signal,
+          environment?.pairingRevision ?? environment?.createdAt,
+          environment?.runtimeId ?? undefined
         )
         // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: files.search publishes the same SearchResult contract as the native bridge.
         return unwrapRuntimeRpcResult(response as RuntimeRpcResponse<SearchResult>)

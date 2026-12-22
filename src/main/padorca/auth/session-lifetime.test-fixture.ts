@@ -77,6 +77,7 @@ export async function setup(
     id: 'agt_mine',
     projectId: 'prj_mine',
     sandboxProvider: 'builtin',
+    sandbox: { provider: 'builtin', scope: 'deployment', state: 'awake' },
     metadata: { name: 'Mine', app: 'another', private: 'hidden' }
   }
   const other = { ...agent, id: 'agt_other', projectId: 'prj_other', metadata: { app: 'padorca' } }
@@ -137,14 +138,23 @@ export async function setup(
         const grantUrl = `${upstream}/apps/padorca/authorize${url.search}`
         return json({ error: { details: { reason: 'grant_required', grantUrl } } }, 404)
       }
-      if (url.pathname === '/v1/agents/agt_mine') {
-        return json(agent)
-      }
-      if (url.pathname === '/v1/agents/agt_second') {
-        return json({ ...agent, id: 'agt_second' })
-      }
-      const target = agents.find((item) => url.pathname === `/v1/agents/${item.id}`)
+      const target = agents.find(
+        (item) =>
+          url.pathname === `/v1/agents/${item.id}` ||
+          url.pathname === `/v1/agents/${item.id}/sandbox/recreate`
+      )
       if (target) {
+        if (req.method === 'DELETE') {
+          agents.splice(agents.indexOf(target), 1)
+          return res.writeHead(204).end()
+        }
+        if (req.method === 'PATCH') {
+          Object.assign(target.metadata, JSON.parse(await text(req)).metadata)
+        }
+        if (req.method === 'POST' && url.pathname.endsWith('/sandbox/recreate')) {
+          target.sandbox.state = 'sleeping'
+          return res.writeHead(204).end()
+        }
         return json(target)
       }
       if (url.pathname === `/v1/projects/${state.projectId}/sandbox-providers`) {
@@ -168,7 +178,11 @@ export async function setup(
         ) {
           return json({}, 409)
         }
-        const host = { ...body, projectId: state.projectId }
+        const host = {
+          ...body,
+          projectId: state.projectId,
+          sandbox: { provider: body.sandboxProvider, scope: 'deployment', state: 'sleeping' }
+        }
         agents.push(host)
         if (state.revokeOnCreate) {
           state.grant = false
@@ -245,5 +259,31 @@ export async function setup(
       })
     })
   }
-  return { send, login, begin, upgrade, restart, state, agent, agents, created, db }
+  async function seedInitialHost() {
+    agent.metadata.app = 'padorca'
+    db.exec(`CREATE TABLE padorca_initial_hosts (
+      owner TEXT PRIMARY KEY, agent_id TEXT NOT NULL UNIQUE, provider TEXT NOT NULL,
+      ready INTEGER NOT NULL DEFAULT 0
+    ) STRICT`)
+    const owner = JSON.stringify([config.issuer, 'user_alice', 'prj_mine'])
+    db.prepare('INSERT INTO padorca_initial_hosts VALUES (?,?,?,1)').run(
+      owner,
+      agent.id,
+      agent.sandboxProvider
+    )
+    await restart()
+  }
+  return {
+    send,
+    login,
+    begin,
+    upgrade,
+    restart,
+    state,
+    agent,
+    agents,
+    created,
+    db,
+    seedInitialHost
+  }
 }

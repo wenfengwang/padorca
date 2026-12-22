@@ -1,5 +1,10 @@
+import { createHash } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
-import { Paddock } from '@paddockai/server'
+import { agentSessionAttachmentAppends } from '../../../shared/agent-session/agent-session-attachments'
+import { readAttachmentBase64InRanges } from '../../../shared/agent-session/agent-session-attachment-paged-read'
+import { nativeChatAttachmentPaths } from '../../../shared/native-chat/attachments/native-chat-text-attachment-references'
+import { commitUpload, startUpload } from './attachments'
+import { Paddock, type InputAttachment } from '@paddockai/server'
 import { afterEach, expect, test, vi } from 'vitest'
 import { structuredAgentSessionCreateParams } from '../../../shared/agent-session/lifecycle/operations/structured-agent-session-create'
 import { structuredAgentSessionPayloadFingerprint } from '../../../shared/agent-session/lifecycle/operations/structured-agent-session-mutation'
@@ -270,6 +275,197 @@ test.each([
     expect(JSON.stringify(page)).not.toContain('secret')
   }
 )
+
+async function upload(ctx: RuntimeContext, sessionId: string, name: string, data: Buffer) {
+  const upload = await startUpload(ctx, { sessionId, name, byteLength: data.length })
+  for (const chunk of agentSessionAttachmentAppends(data.toString('base64'))) {
+    await sessionCalls['agentSessionAttachment.uploadAppend']!(ctx, { ...upload, ...chunk })
+  }
+  return (await commitUpload(ctx, upload)).path
+}
+
+test('multipart openings and follow-ups round-trip only SDK attachment bytes, even on retry', async () => {
+  const files = new Map<string, Buffer>()
+  const queue: unknown[] = []
+  const writes: unknown[] = []
+  let externalId = ''
+  const ctx = context(async (url, request) => {
+    const path = decodeURIComponent(new URL(String(url)).pathname)
+    if (path.endsWith('/harnesses')) {
+      return Response.json({ harnesses: [{ harness: 'claude-code' }] })
+    }
+    if (request?.method === 'POST') {
+      const form = await new Request(url, request).formData()
+      const data = JSON.parse(String(form.get('message')))
+      const { messageId: id, text, metadata } = data.message
+      externalId ||= data.externalId
+      const attachments: InputAttachment[] = []
+      for (const file of form.getAll('attachment')) {
+        if (typeof file === 'string') {
+          throw new Error('Missing multipart file')
+        }
+        const bytes = Buffer.from(await file.arrayBuffer())
+        files.set(`/v1/sessions/${session.id}/messages/${id}/attachments/${file.name}`, bytes)
+        attachments.push({
+          name: file.name,
+          size: bytes.length,
+          path: '/private/server/file',
+          mediaType: file.type,
+          sha256: createHash('sha256').update(bytes).digest('hex'),
+          delivery: null
+        })
+      }
+      writes.push([
+        path,
+        text,
+        ...attachments.map((file) => [file.name, file.mediaType, file.size])
+      ])
+      queue.push({
+        ...input,
+        id,
+        position: String(queue.length),
+        message: { ...input.message, text, metadata },
+        attachments
+      })
+      return Response.json({
+        created: true,
+        session: { ...session, externalId },
+        sessionId: session.id,
+        messageId: id
+      })
+    }
+    const file = files.get(path)
+    if (file) {
+      const range = new Headers(request?.headers).get('Range')
+      const match = /^bytes=(\d+)-(\d+)$/.exec(range ?? '')
+      if (!match) {
+        throw new Error('Expected range')
+      }
+      const start = Number(match[1])
+      const end = Number(match[2])
+      return new Response(new Uint8Array(file.subarray(start, end + 1)), {
+        status: 206,
+        headers: { 'Content-Range': `bytes ${start}-${end}/${file.length}` }
+      })
+    }
+    return Response.json({ ...snapshot, externalId, queue })
+  })
+  const sessionId = 'native-attachments'
+  const first = await upload(ctx, sessionId, 'a b.bin', Buffer.from([255, 0, 1]))
+  const second = await upload(ctx, sessionId, 'a b.bin', Buffer.from([128, 0]))
+  const opening = structuredAgentSessionCreateParams({
+    sessionId,
+    worktree: 'id:fixture-tree',
+    agent: 'claude',
+    randomUuid: () => 'd2ff76b6-b19a-4abd-9096-e756bb9a22a9',
+    firstMessage: {
+      clientMessageId: 'first',
+      body: structuredAgentSessionSendBody(`inspect @"${first}" @"${second}" @"${first}"`, [])
+    }
+  })
+  const create = sessionCalls['agentSession.create']!
+  await create(ctx, opening)
+  await expect(create(ctx, opening)).resolves.toMatchObject({ replayed: true })
+  const image = Buffer.alloc(450_000, 255)
+  image.set([137, 80, 78, 71, 13, 10, 26, 10])
+  const imagePath = await upload(ctx, sessionId, 'sample.png', image)
+  const follow = structuredAgentSessionMessageSendMutation({
+    sessionId,
+    clientOperationId: 'second',
+    expectedRuntimeFence: 1,
+    body: structuredAgentSessionSendBody('', [{ path: imagePath, previewUri: '' }])
+  })
+  const send = sessionCalls['agentSession.send']!
+  await expect(send(ctx, follow)).resolves.toMatchObject({ ok: true })
+  await expect(send(ctx, follow)).resolves.toMatchObject({ replayed: true })
+  expect(writes).toEqual([
+    [
+      '/v1/agents/agt_host/sessions',
+      'inspect',
+      ['a b.bin', 'application/octet-stream', 3],
+      ['2-a b.bin', 'application/octet-stream', 2]
+    ],
+    ['/v1/sessions/ses_existing/messages', '', ['sample.png', 'image/png', 450_000]]
+  ])
+  const page = (await history(ctx, { sessionId, direction: 'tail' })).page
+  expect(JSON.stringify(page)).not.toContain('/private/server/file')
+  const blocks = page.items.flatMap(({ body }) => (body.kind === 'message' ? body.blocks : []))
+  const paths = blocks.flatMap((block) =>
+    block.type === 'text'
+      ? nativeChatAttachmentPaths(block.text)
+      : block.type === 'image-ref' && block.path
+        ? [block.path]
+        : []
+  )
+  expect(paths).toHaveLength(3)
+  const chunk = sessionCalls['agentSessionAttachment.readTextChunk']!
+  const request = { path: paths[0], offset: 0, length: 3 }
+  await expect(chunk(ctx, request)).resolves.toMatchObject({ contentBase64: '/wAB', eof: true })
+  await expect(chunk(ctx, { ...request, path: paths[1] })).resolves.toMatchObject({
+    contentBase64: 'gAA='
+  })
+  await expect(chunk({ ...ctx, userId: 'other' }, request)).rejects.toMatchObject({
+    code: 'invalid_argument'
+  })
+  await expect(chunk(ctx, { ...request, path: first })).rejects.toMatchObject({
+    code: 'invalid_argument'
+  })
+  await expect(chunk(ctx, { ...request, expectedSnapshot: '0'.repeat(64) })).rejects.toMatchObject({
+    code: 'invalid_argument'
+  })
+  await expect(
+    sessionCalls['agentSessionAttachment.read']!(ctx, { path: paths[2] })
+  ).rejects.toMatchObject({ code: 'file_too_large' })
+  const result = await readAttachmentBase64InRanges(
+    (request) => chunk(ctx, request),
+    paths[2]!,
+    image.length,
+    { concurrency: 2 }
+  )
+  expect(result === image.toString('base64')).toBe(true)
+})
+
+test('a chat upload is not a host file grant and commits only complete, owned, ordered bytes', async () => {
+  const ctx = context(async () => {
+    throw new Error('No file or chat access expected')
+  })
+  const start = { sessionId: 'draft', name: '../file.png', byteLength: 2 }
+  await expect(
+    startUpload(ctx, { ...start, byteLength: 20 * 1024 * 1024 + 1 })
+  ).rejects.toMatchObject({ code: 'invalid_argument' })
+  const ref = await startUpload(ctx, start)
+  const append = sessionCalls['agentSessionAttachment.uploadAppend']!
+  const part = { ...ref, offset: 0, contentBase64: 'AP8=' }
+  for (const owner of [
+    { ...ctx, userId: 'other' },
+    { ...ctx, projectId: 'other' },
+    { ...ctx, agentId: 'other', agent: ctx.paddock.agent('other') }
+  ]) {
+    await expect(append(owner, part)).rejects.toMatchObject({ code: 'invalid_argument' })
+  }
+  await expect(append(ctx, { ...part, offset: 1 })).rejects.toMatchObject({
+    code: 'invalid_argument'
+  })
+  await expect(append(ctx, { ...part, contentBase64: 'AP+=' })).rejects.toMatchObject({
+    code: 'invalid_argument'
+  })
+  await expect(commitUpload(ctx, ref)).rejects.toMatchObject({ code: 'invalid_argument' })
+  await append(ctx, part)
+  const { path } = await commitUpload(ctx, ref)
+  const read = sessionCalls['agentSessionAttachment.read']!
+  await expect(read(ctx, { path })).resolves.toMatchObject({
+    content: 'AP8=',
+    mimeType: 'image/png'
+  })
+  await expect(read(ctx, { path: '/etc/passwd' })).rejects.toMatchObject({
+    code: 'invalid_argument'
+  })
+  await expect(read(ctx, { path: `${path}/../../file.png` })).rejects.toMatchObject({
+    code: 'invalid_argument'
+  })
+  await sessionCalls['agentSessionAttachment.uploadAbort']!(ctx, ref)
+  await expect(read(ctx, { path })).rejects.toMatchObject({ code: 'invalid_argument' })
+})
 
 test('unsupported restrictions cannot fall through to an executable creation', async () => {
   const ctx = context(async () => {

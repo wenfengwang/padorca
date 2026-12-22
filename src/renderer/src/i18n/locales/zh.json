@@ -22265,6 +22265,7 @@
         "attachmentOwnerChanged": "添加附件时此工作区切换了主机，请重新拖放文件",
         "attachmentUnreadable": "无法读取所拖放的文件",
         "tooManyAttachments": "每次最多附加 {{value0}} 个文件",
+        "attachmentLimits": "每条消息最多 {{maxFiles}} 个附件，单个不超过 {{perFile}} MiB，合计不超过 {{total}} MiB。",
         "permissions": "权限",
         "permissionAsk": "请求批准",
         "permissionAskDescription": "在设置未允许的编辑和命令前询问",
@@ -35439,6 +35440,32 @@
     "description": "在你重试之前，Claude 聊天恢复将保持关闭。复制、回溯和空间扫描会在你再次启动时恢复",
     "retry": "重试"
   },
+  "padorca": {
+    "github": {
+      "apply": "应用权限",
+      "choose": "选择仓库",
+      "connected": "已连接",
+      "continue": "前往 GitHub 继续授权",
+      "disabled": "未配置",
+      "disconnect": "断开连接",
+      "empty": "在个人账号下安装应用并选择仓库，然后重新检查。",
+      "error": "无法确认 GitHub 访问权限。请允许弹出窗口后重试，或断开连接以移除权限。",
+      "expired": "重新登录",
+      "install": "在 GitHub 上安装或配置",
+      "off": "未连接",
+      "push": "允许推送",
+      "refresh": "重新检查",
+      "repo": "仓库",
+      "ro": "只读",
+      "rw": "读写",
+      "scope": "在此 E2B 主机上通过 HTTPS 克隆一个个人仓库并推送更改。不支持安装在组织下的应用。",
+      "signIn": "使用 GitHub 登录",
+      "trust": "任何能在此主机上运行代码的人都可以使用该权限。请确保所有项目成员都可信，并在更换服务商前断开连接。断开连接只会移除此主机的访问权限，不会卸载应用或删除已克隆的仓库。",
+      "unconfigured": "此服务器尚未配置 Padorca 的 GitHub App。",
+      "unknown": "不可用",
+      "unsupported": "需要 E2B"
+    }
+  },
   "perfNotices": {
     "orcaChatHistory": {
       "review": "查看设置",
@@ -35836,6 +35863,31 @@
   },
   "web": {
     "padorca": {
+      "hosts": {
+        "create": "创建服务器",
+        "rename": "重命名",
+        "delete": "删除服务器",
+        "remove": "移除连接",
+        "rebuild": "重建沙箱",
+        "switch": "切换",
+        "createHint": "使用本项目的默认沙箱提供商创建服务器。",
+        "renameHint": "为这台服务器设置新名称。",
+        "deleteHint": "永久删除这台服务器及其文件和会话，正在运行的任务将停止。此操作无法撤销。",
+        "removeHint": "断开当前浏览器的连接，不会删除服务器或文件。",
+        "rebuildHint": "用空沙箱替换已丢失的沙箱。重建无法恢复文件或正在运行的任务。",
+        "switchHint": "在当前浏览器中打开这台服务器。请先保存编辑内容。切换不会停止原服务器上的任务。",
+        "name": "服务器名称",
+        "confirmDelete": "永久删除",
+        "failed": "未能完成请求。请刷新服务器列表后重试。",
+        "awake": "运行中",
+        "sleeping": "休眠中",
+        "lost": "沙箱已丢失",
+        "refresh": "刷新",
+        "current": "当前",
+        "connect": "连接"
+      },
+      "deleteWorktrees": "仅从磁盘删除没有本地更改且未被占用的工作树。分支和聊天记录会保留。",
+      "deleteNestedWorktrees": "将从磁盘删除“{{name}}”和下列嵌套工作树。所有工作树都必须没有本地更改且未被占用。分支和聊天记录会保留。",
       "permissions": {
         "workspace": "工作区",
         "workspaceDescription": "只能在工作区内写入，不会请你审批。",

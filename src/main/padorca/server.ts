@@ -1,6 +1,5 @@
 import { createServer, STATUS_CODES, type IncomingMessage, type ServerResponse } from 'node:http'
 import type { DatabaseSync } from 'node:sqlite'
-import { PaddockError } from '@paddockai/server'
 import { WebSocketServer, type WebSocket } from 'ws'
 import {
   WEB_CLIENT_UPGRADE_PARAM,
@@ -8,86 +7,14 @@ import {
 } from '../../shared/remote-runtime/pairing/web-origin-security'
 import { REMOTE_RUNTIME_MAX_INBOUND_FRAME_BYTES } from '../../shared/remote-runtime/remote-runtime-memory-limits'
 import { createAuth, type Identity } from './auth'
-import { account, assertAgent, createAgent, isAgentId, providers } from './auth/agents'
+import { createHosts, isAgentId } from './auth/agents'
 import type { Config } from './auth/config'
-import { RequestError, signedOut, unavailable } from './auth/oauth'
+import { hostRoutes } from './auth/host-routes'
+import { invalid, json, publicError, readBody, requestUrl } from './auth/http'
+import { createGitHub } from './github'
 import { serveWeb, webHeaders } from './auth/web'
 import type { RuntimeContext } from './context'
 import { createPairings, runtimePath, type RuntimePairing } from './pairing'
-
-const invalid = () => new RequestError(400, 'bad_request', 'Invalid request.')
-
-function publicError(error: unknown): RequestError {
-  if (error instanceof RequestError) {
-    return error
-  }
-  if (PaddockError.is(error)) {
-    if (error.status === 401) {
-      return signedOut()
-    }
-    if ([400, 403, 404, 409, 422, 429].includes(error.status)) {
-      return new RequestError(error.status, 'paddock_refused', 'Paddock refused the request.')
-    }
-  }
-  return unavailable()
-}
-
-function requestUrl(req: IncomingMessage, origin: URL, upgrade = false) {
-  const source = req.headers.origin
-  if (
-    req.headersDistinct.host?.length !== 1 ||
-    req.headers.host?.toLowerCase() !== origin.host ||
-    ((upgrade || req.method === 'POST' || source !== undefined) && source !== origin.origin)
-  ) {
-    throw new RequestError(403, 'forbidden_origin', 'Use the Padorca origin.')
-  }
-  if (
-    req.headers.authorization !== undefined ||
-    !req.url?.startsWith('/') ||
-    req.url.startsWith('//') ||
-    req.url.includes('\\')
-  ) {
-    throw invalid()
-  }
-  const url = URL.parse(req.url, origin)
-  if (!url || url.origin !== origin.origin || url.hash) {
-    throw invalid()
-  }
-  if (
-    url.pathname.startsWith('/api/') &&
-    req.headers['sec-fetch-site'] &&
-    req.headers['sec-fetch-site'] !== 'same-origin'
-  ) {
-    throw new RequestError(403, 'forbidden_origin', 'Use the Padorca origin.')
-  }
-  return url
-}
-
-async function readBody(req: IncomingMessage): Promise<unknown> {
-  if (!/^application\/json(?:;\s*charset=utf-8)?$/i.test(req.headers['content-type'] ?? '')) {
-    throw invalid()
-  }
-  const chunks: Buffer[] = []
-  let size = 0
-  for await (const part of req.iterator({ destroyOnReturn: false })) {
-    size += part.length
-    if (size > 4096) {
-      req.resume()
-      throw new RequestError(413, 'too_large', 'Request body is too large.')
-    }
-    chunks.push(part)
-  }
-  try {
-    return JSON.parse(Buffer.concat(chunks).toString('utf8'))
-  } catch {
-    throw invalid()
-  }
-}
-
-function json(res: ServerResponse, status: number, value: unknown) {
-  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' })
-  res.end(JSON.stringify(value))
-}
 
 export function createPadorcaServer(
   config: Config,
@@ -97,11 +24,22 @@ export function createPadorcaServer(
 ) {
   const { publicUrl } = config
   const headers = webHeaders(publicUrl)
-  const pairings = createPairings(db, config)
+  const hosts = createHosts(db, config)
+  const pairings = createPairings(db, config, hosts)
+  const github = createGitHub(db, config, hosts.assertAgent)
   const active = new Map<
     WebSocket,
-    { id: string; grantKey: string; close: (status: number) => void }
+    { id: string; agentId: string; grantKey: string; close: (status: number) => void }
   >()
+  const routes = hostRoutes(hosts, (user, agentId) => {
+    pairings.revokeHost(agentId)
+    github.forgetAgent(user, agentId)
+    for (const client of active.values()) {
+      if (client.agentId === agentId) {
+        client.close(403)
+      }
+    }
+  })
   const auth = createAuth(db, config, (id, status, revokedGrant) => {
     for (const client of active.values()) {
       if (client.id === id || client.grantKey === revokedGrant) {
@@ -157,23 +95,36 @@ export function createPadorcaServer(
       json(res, 200, await pairings.issue(user, await readBody(req), signal))
       return
     }
-    if (
-      request === 'GET /api/account' ||
-      request === 'GET /api/sandbox-providers' ||
-      request === 'POST /api/agents'
-    ) {
-      if (searchParams.size) {
+    if (request === 'GET /auth/github/callback') {
+      let location: string
+      try {
+        location = await github.callback(auth.identify(req), searchParams, signal)
+      } catch {
+        location = '/#github-error'
+      }
+      res.writeHead(302, { Location: location }).end()
+      return
+    }
+    if (/^POST \/api\/github\/(status|connect|select|disconnect)$/.test(request)) {
+      if (req.url !== pathname) {
+        throw invalid()
+      }
+      json(
+        res,
+        200,
+        await github.request(auth.identify(req), pathname, await readBody(req), signal)
+      )
+      return
+    }
+    const route = routes.get(request)
+    if (route) {
+      if (req.url !== pathname) {
         throw invalid()
       }
       const user = auth.identify(req)
       const body = req.method === 'POST' ? await readBody(req) : undefined
       await user.authorize(signal)
-      const result =
-        pathname === '/api/account'
-          ? await account(user, signal)
-          : pathname === '/api/sandbox-providers'
-            ? { data: await providers(user, signal) }
-            : await createAgent(user, body, signal)
+      const result = await route(user, body, signal)
       user.assertLive()
       json(res, 200, result)
       return
@@ -198,6 +149,7 @@ export function createPadorcaServer(
     const { signal } = controller
     let next: NodeJS.Timeout
     let checking: Promise<void> | undefined
+    let watching = false
     const expires = setTimeout(() => close(401), user.expires - Date.now()).unref()
     function close(status: number) {
       controller.abort()
@@ -206,12 +158,16 @@ export function createPadorcaServer(
     async function authorize(request: AbortSignal) {
       request.throwIfAborted()
       signal.throwIfAborted()
-      checking ??= assertAgent(
-        user,
-        agentId,
-        AbortSignal.any([signal, AbortSignal.timeout(30_000)])
-      )
-        .then(pairing.assertPaired)
+      checking ??= hosts
+        .assertAgent(user, agentId, AbortSignal.any([signal, AbortSignal.timeout(30_000)]))
+        .then(() => {
+          pairing.assertPaired()
+          signal.throwIfAborted()
+          if (!watching) {
+            watching = true
+            github.watch(user, agentId, signal)
+          }
+        })
         .catch((error: unknown) => {
           close(publicError(error).status)
           throw error
@@ -229,7 +185,7 @@ export function createPadorcaServer(
         }, 30_000).unref()
       }
     }
-    active.set(socket, { id: user.id, grantKey: user.grantKey, close })
+    active.set(socket, { id: user.id, agentId, grantKey: user.grantKey, close })
     signal.addEventListener(
       'abort',
       () => {
@@ -276,7 +232,7 @@ export function createPadorcaServer(
         throw invalid()
       }
       const user = auth.identify(req)
-      await assertAgent(
+      await hosts.assertAgent(
         user,
         agentId,
         AbortSignal.any([connection.signal, AbortSignal.timeout(30_000)])

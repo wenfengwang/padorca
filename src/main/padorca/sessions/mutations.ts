@@ -12,7 +12,10 @@ import {
   structuredAgentSessionCreateFingerprint,
   structuredAgentSessionPayloadFingerprint
 } from '../../../shared/agent-session/lifecycle/operations/structured-agent-session-mutation'
-import { agentSessionSendFields } from '../../../shared/agent-session/requests/structured-agent-session-send-mutation'
+import {
+  agentSessionSendBodyFingerprint,
+  agentSessionSendFields
+} from '../../../shared/agent-session/requests/structured-agent-session-send-mutation'
 import type {
   CreateIntentParams,
   SendParams
@@ -34,6 +37,14 @@ import {
   unsupported,
   type OpenChat
 } from './access'
+import {
+  confirmUploads,
+  messageParts,
+  missing,
+  resolveUploads,
+  withUploads,
+  type PendingMessage
+} from './attachments'
 import { checkSendOptions, sessionConfig, supports } from './catalog'
 import { recordedInput, tailPage } from './history'
 import { creationDirectory, requireWorkspace } from './inventory'
@@ -68,17 +79,19 @@ function message(
   clientMessageId: string,
   body: z.infer<typeof SendBody>
 ) {
-  const [block] = body.blocks
-  if (body.skills || body.blocks.length !== 1 || block?.type !== 'text') {
-    return unsupported()
-  }
-  if (!block.text.trim()) {
-    throw new RuntimeError('invalid_argument', 'The message cannot be empty.')
-  }
+  const id = messageId(ctx, nativeId, clientMessageId)
+  const { text, paths } = messageParts(body)
   return {
-    messageId: messageId(ctx, nativeId, clientMessageId),
-    text: block.text,
-    metadata: { padorcaClientMessageId: clientMessageId }
+    messageId: id,
+    text,
+    metadata: {
+      padorcaClientMessageId: clientMessageId,
+      ...(paths.length
+        ? { padorcaBodyFingerprint: agentSessionSendBodyFingerprint(nativeId, body) }
+        : {})
+    },
+    paths,
+    entries: resolveUploads(ctx, nativeId, id, paths)
   }
 }
 
@@ -97,6 +110,9 @@ async function confirmed(
 ): Promise<AgentJournalSubmission> {
   const input = await recordedInput(ctx, chat, view, sent.messageId)
   if (!input) {
+    if (!sent.entries) {
+      missing()
+    }
     throw new RuntimeError(
       'agent_session_operation_unknown',
       AGENT_SESSION_FAILURE_COPY.unconfirmed
@@ -105,7 +121,9 @@ async function confirmed(
   if (
     input.actor.kind !== 'user' ||
     input.actor.id !== ctx.userId ||
-    input.message.text !== sent.text
+    input.message.kind !== 'user.text' ||
+    input.message.text !== sent.text ||
+    input.message.metadata.padorcaBodyFingerprint !== sent.metadata.padorcaBodyFingerprint
   ) {
     conflict()
   }
@@ -113,6 +131,7 @@ async function confirmed(
   if (!submission || submission.clientMessageId !== sent.metadata.padorcaClientMessageId) {
     conflict()
   }
+  confirmUploads(input, sent.paths, sent.entries)
   delete submission.submittedSequence
   return submission
 }
@@ -147,7 +166,7 @@ export async function create(
     return unsupported()
   }
   const tabId = params.tabId ?? `agent-session:${nativeId}`
-  const reservation = reserveChat(ctx, nativeId, tabId, fingerprint)
+  const reservation = reserveChat(ctx, nativeId, tabId, fingerprint, opening?.entries === null)
   const { chat, replayed } = await startSession(ctx, reservation, {
     nativeId,
     agent,
@@ -183,7 +202,7 @@ export async function startSession(
     agent: string
     cwd: string
     config: ReturnType<typeof sessionConfig>
-    opening?: { messageId: string; text: string; metadata: Record<string, unknown> }
+    opening?: PendingMessage
     title?: string
   }
 ) {
@@ -207,7 +226,9 @@ export async function startSession(
     }
     try {
       const result = opening
-        ? await ctx.agent.sessions.create({ ...request, message: opening }, asUser(ctx))
+        ? await withUploads(opening, (message) =>
+            ctx.agent.sessions.create({ ...request, message }, asUser(ctx))
+          )
         : await ctx.agent.sessions.create(request, { ...asUser(ctx), idempotencyKey: externalId })
       if (opening && result.messageId !== opening.messageId) {
         conflict()
@@ -262,17 +283,19 @@ export async function send(
   }
   const input = message(ctx, sessionId, clientOperationId, params.body)
   await requireWorkspace(ctx, chat.session)
-  let replayed = false
-  try {
-    const sent = await chat.handle.send(input, asUser(ctx))
-    if (sent.sessionId !== chat.session.id || sent.messageId !== input.messageId) {
-      conflict()
+  let replayed = input.entries === null
+  if (!replayed) {
+    try {
+      const sent = await withUploads(input, (message) => chat.handle.send(message, asUser(ctx)))
+      if (sent.sessionId !== chat.session.id || sent.messageId !== input.messageId) {
+        conflict()
+      }
+    } catch (error) {
+      if (!duplicate(error)) {
+        throw error
+      }
+      replayed = true
     }
-  } catch (error) {
-    if (!duplicate(error)) {
-      throw error
-    }
-    replayed = true
   }
   const view = await snapshot(ctx, chat)
   const submission = await confirmed(ctx, chat, view, input)
@@ -283,24 +306,4 @@ export async function send(
     page.window.nextCursor.sequence,
     replayed
   )
-}
-
-export async function sendRecorded(
-  ctx: RuntimeContext,
-  sessionId: string,
-  clientMessageId: string
-) {
-  const chat = await openChat(ctx, sessionId)
-  const input = await recordedInput(
-    ctx,
-    chat,
-    await snapshot(ctx, chat),
-    messageId(ctx, sessionId, clientMessageId)
-  )
-  return {
-    recorded:
-      input?.actor.kind === 'user' &&
-      input.actor.id === ctx.userId &&
-      input.message.metadata.padorcaClientMessageId === clientMessageId
-  }
 }

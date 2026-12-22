@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { TooltipProvider } from '@/components/ui/tooltip'
+import { ENVIRONMENT_STORAGE_KEY } from '../pairing/web-runtime-environment'
+import { isCurrentSelection, leaveHost } from './host-selection'
+import { PadorcaHosts } from './PadorcaHosts'
 import { useTranslate } from '@/i18n/use-translate'
 import { closeActiveRuntimeClients, webRuntimeState } from '../runtime/client/web-runtime-session'
 import {
@@ -9,7 +13,12 @@ import {
   type ConnectionIntent,
   type ConnectionResult
 } from './initial-connection'
-import { authenticate, isAllowedRuntimeEnvironment } from './session'
+import {
+  accountStorageName,
+  authenticate,
+  getPadorcaAccount,
+  isAllowedRuntimeEnvironment
+} from './session'
 
 export function PadorcaConnect({ children }: { children: React.JSX.Element }): React.JSX.Element {
   const t = useTranslate()
@@ -61,7 +70,11 @@ export function PadorcaConnect({ children }: { children: React.JSX.Element }): R
           const environment = webRuntimeState.activeEnvironment
           if (!account || !environment || !isAllowedRuntimeEnvironment(environment)) {
             closeActiveRuntimeClients()
-            setResult(account ? 'unavailable' : 'signed-out')
+            if (account) {
+              leaveHost()
+            } else {
+              setResult('signed-out')
+            }
           }
         },
         () => {}
@@ -77,10 +90,22 @@ export function PadorcaConnect({ children }: { children: React.JSX.Element }): R
         check()
       }
     }
+    const changed = ({ key }: StorageEvent) => {
+      if (
+        (key === null ||
+          key === accountStorageName(ENVIRONMENT_STORAGE_KEY) ||
+          key === accountStorageName('initialPairing')) &&
+        !isCurrentSelection()
+      ) {
+        leaveHost()
+      }
+    }
+    window.addEventListener('storage', changed)
     document.addEventListener('visibilitychange', visible)
     window.addEventListener('pageshow', restore)
     return () => {
       pending?.abort()
+      window.removeEventListener('storage', changed)
       document.removeEventListener('visibilitychange', visible)
       window.removeEventListener('pageshow', restore)
     }
@@ -111,8 +136,25 @@ export function PadorcaConnect({ children }: { children: React.JSX.Element }): R
             {t('web.padorca.signIn', 'Login with Paddock')}
           </a>
         </Button>
-      ) : result === 'disconnected' ? (
-        <Button onClick={connect}>{t('web.padorca.reconnect', 'Reconnect')}</Button>
+      ) : result === 'disconnected' || result === 'unavailable' ? (
+        <TooltipProvider>
+          <div className="scrollbar-sleek max-h-dvh w-full max-w-2xl space-y-3 overflow-y-auto py-4">
+            {result === 'unavailable' && (
+              <p role="alert">
+                {t(
+                  'web.padorca.unavailable',
+                  'Your saved host is unavailable. Check your project access.'
+                )}
+              </p>
+            )}
+            <PadorcaHosts />
+            {result === 'disconnected' &&
+              getPadorcaAccount().initial &&
+              getPadorcaAccount().agents.length === 0 && (
+                <Button onClick={connect}>{t('web.padorca.reconnect', 'Reconnect')}</Button>
+              )}
+          </div>
+        </TooltipProvider>
       ) : result === 'invalid-link' || result === 'keep-saved' ? (
         <>
           <p role="alert">
@@ -129,17 +171,8 @@ export function PadorcaConnect({ children }: { children: React.JSX.Element }): R
         </>
       ) : (
         <>
-          <p role="alert">
-            {result === 'unavailable'
-              ? t(
-                  'web.padorca.unavailable',
-                  'Your saved host is unavailable. Check your project access.'
-                )
-              : t('web.padorca.failed', 'Could not connect to Paddock.')}
-          </p>
-          <Button onClick={result === 'unavailable' ? () => location.reload() : connect}>
-            {t('common.retry', 'Retry')}
-          </Button>
+          <p role="alert">{t('web.padorca.failed', 'Could not connect to Paddock.')}</p>
+          <Button onClick={connect}>{t('common.retry', 'Retry')}</Button>
         </>
       )}
     </main>

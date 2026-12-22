@@ -17,6 +17,7 @@ import type {
 import { agentJournalSubmissionKey } from '../../../shared/agent-session/journal/agent-session-journal-item-key'
 import { agentSessionSendBodyFingerprint } from '../../../shared/agent-session/requests/structured-agent-session-send-mutation'
 import type { RuntimeContext } from '../context'
+import { inputBlocks } from './attachment-reads'
 import { questionBody } from './questions'
 
 // One immutable Paddock session is the sole writer for its entire Orca journal epoch.
@@ -100,7 +101,7 @@ function outputOf(value: unknown, truncated: boolean) {
   }
 }
 
-function bodyOf(item: Item): AgentJournalItemBody | null {
+function bodyOf(ctx: RuntimeContext, nativeId: string, item: Item): AgentJournalItemBody | null {
   switch (item.kind) {
     case 'input': {
       const { message } = item
@@ -110,13 +111,10 @@ function bodyOf(item: Item): AgentJournalItemBody | null {
       if (message.kind === 'user.compact') {
         return { kind: 'status', text: 'Context compaction requested' }
       }
-      const text = [message.text ?? message.reason, ...item.attachments.map((file) => file.name)]
-        .filter(Boolean)
-        .join('\n')
       return {
         kind: 'message',
         role: message.kind === 'system' ? 'system' : 'user',
-        blocks: [{ type: 'text', text }]
+        blocks: inputBlocks(ctx, nativeId, item)
       }
     }
     case 'text':
@@ -188,7 +186,7 @@ export function projectItem(
   revision = 1,
   kickoffId?: string
 ): Projected | null {
-  const body = bodyOf(item)
+  const body = bodyOf(ctx, nativeId, item)
   if (!body) {
     return null
   }
@@ -212,12 +210,21 @@ export function projectItem(
   const id = kickoff ? item.id : clientMessageId(ctx, nativeId, item)
   row.itemId = agentJournalSubmissionKey(id)
   const rejected = item.state === 'cancelled' || item.state === 'refused'
+  const original = item.message.metadata.padorcaBodyFingerprint
+  // The outbox fingerprint covers the uploaded refs, not the read-only history refs.
+  const payloadFingerprint =
+    id !== item.id &&
+    item.attachments.length &&
+    typeof original === 'string' &&
+    /^[a-f0-9]{64}$/.test(original)
+      ? original
+      : agentSessionSendBodyFingerprint(nativeId, body)
   return {
     row,
     submission: {
       clientMessageId: id,
       fence: FENCE,
-      payloadFingerprint: agentSessionSendBodyFingerprint(nativeId, body),
+      payloadFingerprint,
       dispatchState: rejected ? 'rejected' : item.state === 'accepted' ? 'accepted' : 'pending',
       providerItemId: item.state === 'accepted' ? item.id : null,
       submittedAt: observedAt,

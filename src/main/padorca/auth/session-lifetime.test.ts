@@ -6,6 +6,15 @@ import { isUint8Array } from 'node:util/types'
 import { expect, test } from 'vitest'
 import { openDatabase } from './database'
 import { setup } from './session-lifetime.test-fixture'
+import { webHeaders } from './web'
+
+test('chat thumbnails may fetch blobs without allowing connections to another host', () => {
+  const headers = webHeaders(new URL('https://orca.example.test:8443'))
+  const policy = headers.get('Content-Security-Policy')?.split('; ')
+  expect(policy?.filter((rule) => rule.startsWith('connect-src '))).toEqual([
+    "connect-src 'self' blob: wss://orca.example.test:8443"
+  ])
+})
 
 test('opening private state never creates or modifies files under the static root', async () => {
   const root = await mkdtemp(join(tmpdir(), 'padorca-storage-'))
@@ -65,7 +74,8 @@ test('only a one-use browser-bound sign-in for this app enables project access',
   expect(JSON.parse((await send('/api/account', bound.session)).body)).toEqual({
     userId: 'user_alice',
     projectId: 'prj_mine',
-    agents: [{ id: 'agt_mine', name: 'Mine' }]
+    agents: [],
+    initial: true
   })
 })
 
@@ -95,17 +105,15 @@ test('only the exact current grant can pair the listed Padorca host after projec
   expect(await account(session)).toEqual({
     userId: 'user_alice',
     projectId: 'prj_mine',
-    agents: [
-      { id: 'agt_second', name: 'Mine' },
-      { id: 'agt_mine', name: 'Mine' }
-    ]
+    agents: [{ id: 'agt_mine', name: 'Mine', state: 'awake' }],
+    initial: true
   })
   expect(JSON.parse((await pair(session)).body).agentId).toBe('agt_mine')
   state.grantId = 'grt_new'
   const replacement = await login()
   expect((await pair(replacement.session)).status).toBe(403)
   state.grantId = 'grt_mine'
-  agents.splice(1, 1)
+  agent.metadata.app = 'another'
   expect((await pair(session)).status).toBe(403)
   expect(created).toHaveLength(0)
   state.userId = 'user_bob'
@@ -121,11 +129,11 @@ test('only the exact current grant can pair the listed Padorca host after projec
   expect(created).toHaveLength(1)
 })
 
-test('a host binding is inert on other sites and never restricts manual pairing', async () => {
+test('a host binding is inert on other sites and cannot authorize manual pairing', async () => {
   const { send, login, agent } = await setup(undefined, { hostBinding: preview.hostBinding })
   agent.metadata.app = 'padorca'
   const { session } = await login()
-  const body = { agentId: 'agt_mine' }
+  const body = { agentId: 'agt_mine', userId: 'user_alice', projectId: 'prj_mine' }
   expect((await send('/api/pairing', session, { ...body, initial: true })).status).toBe(400)
   const result = await send('/api/pairing', session, {
     initial: true,
@@ -134,7 +142,7 @@ test('a host binding is inert on other sites and never restricts manual pairing'
   })
   expect(result.status).toBe(200)
   expect(JSON.parse(result.body).agentId).not.toBe('agt_mine')
-  expect((await send('/api/pairing', session, body)).status).toBe(200)
+  expect((await send('/api/pairing', session, body)).status).toBe(403)
 })
 
 test('concurrent reads share refresh rotation; a rejected refresh cannot recover the session', async () => {
@@ -155,7 +163,13 @@ test('concurrent reads share refresh rotation; a rejected refresh cannot recover
 test('only the signed-in author and selected provider reach the single bare-agent creation', async () => {
   const { send, login, created, state } = await setup()
   const { session } = await login()
-  const body = { name: 'Mine', sandboxProvider: 'builtin' }
+  const body = {
+    name: 'Mine',
+    sandboxProvider: 'builtin',
+    userId: 'user_alice',
+    projectId: 'prj_mine',
+    requestId: crypto.randomUUID()
+  }
   expect((await send('/api/agents', session, body, 'https://foreign.test')).status).toBe(403)
   expect(
     (
@@ -178,20 +192,30 @@ test('only the signed-in author and selected provider reach the single bare-agen
   expect(created).toEqual([
     {
       author: { id: 'user_alice', name: null },
-      body: { sandboxProvider: 'builtin', metadata: { app: 'padorca', name: 'Mine' } }
+      body: {
+        id: expect.stringMatching(/^agt_/),
+        sandboxProvider: 'builtin',
+        metadata: { app: 'padorca', name: 'Mine' }
+      }
     }
   ])
 })
 
 test('the runtime rejects foreign origins and projects; revocation and logout close active sockets', async () => {
-  const { send, login, state, upgrade } = await setup()
+  const { send, login, state, upgrade, seedInitialHost } = await setup()
+  await seedInitialHost()
   const { session } = await login()
   expect(await upgrade(session, 'agt_mine', 'https://foreign.test')).toBe(403)
   expect(await upgrade('', 'agt_mine')).toBe(401)
   expect(await upgrade(session, 'agt_other')).toBe(403)
   expect(await upgrade(session, 'agt_mine&token=browser')).toBe(400)
   expect(await upgrade(session, 'agt_mine')).toBe(403)
-  const issue = (cookie: string) => send('/api/pairing', cookie, { agentId: 'agt_mine' })
+  const issue = (cookie: string) =>
+    send('/api/pairing', cookie, {
+      agentId: 'agt_mine',
+      userId: 'user_alice',
+      projectId: 'prj_mine'
+    })
   expect((await issue(session)).status).toBe(200)
   expect(await upgrade(session, 'agt_mine&orca-client=web&orca-client=web')).toBe(400)
   expect(await upgrade(session, 'agt_mine&agentId=agt_mine')).toBe(400)

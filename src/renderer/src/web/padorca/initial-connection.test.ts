@@ -1,14 +1,19 @@
 // @vitest-environment happy-dom
 
 import { afterEach, expect, it, vi } from 'vitest'
-import { readStoredWebRuntimeEnvironment } from '../pairing/web-runtime-environment'
+import {
+  readStoredWebRuntimeEnvironment,
+  saveStoredWebRuntimeEnvironment
+} from '../pairing/web-runtime-environment'
 import { createRuntimeEnvironmentsApi } from '../preload-api/runtime/web-runtime-environments-api'
 import {
   manuallyDisconnectedEnvironmentIds,
   webRuntimeState
 } from '../runtime/client/web-runtime-session'
 import { beginLogin, openConnection, takeConnectionIntent } from './initial-connection'
-import { rememberHostChoice } from './session'
+import { privateStorageName, rememberHostChoice } from './session'
+import { storeSelection } from './host-selection'
+import { parseWebPairingInput } from '../pairing/web-pairing'
 
 vi.mock('./mode', () => ({ isPadorca: true }))
 
@@ -37,9 +42,9 @@ const pairing = { agentId: 'agt_mine', pairingUrl: link() }
 function respond(...responses: unknown[]) {
   vi.stubGlobal('fetch', async (path: string, init: RequestInit) => {
     if (path === '/api/pairing') {
-      const { initial, projectId, userId, ...extra } = JSON.parse(String(init.body))
+      const { initial, agentId, projectId, userId, ...extra } = JSON.parse(String(init.body))
       if (
-        initial !== true ||
+        (initial !== true && agentId !== 'agt_mine') ||
         userId !== 'user' ||
         projectId !== 'project' ||
         Object.keys(extra).length
@@ -75,9 +80,9 @@ it('saves the newly authorized host, not the first agent, and reuses the pairing
   expect(await openConnection('login', signal)).toBe('ready')
   const saved = readStoredWebRuntimeEnvironment()
   expect(saved?.endpoints[0]?.endpoint).toBe(endpoint)
-  respond(empty, account)
+  respond(empty, account, pairing, account)
   expect(await openConnection('login', signal)).toBe('ready')
-  expect(readStoredWebRuntimeEnvironment()).toEqual(saved)
+  expect(readStoredWebRuntimeEnvironment()?.id).toEqual(saved?.id)
 })
 
 it.each([
@@ -156,4 +161,25 @@ it('rejects a changed account before saving the new offer under either owner', a
   expect(
     localStorage.getItem('padorca:["other","project"]:orca.web.runtimeEnvironment.v1')
   ).toBeNull()
+})
+
+it('switches without changing the old document’s private storage or letting it overwrite the new pairing', async () => {
+  respond(empty, pairing, account)
+  expect(await openConnection('login', signal)).toBe('ready')
+  const active = readStoredWebRuntimeEnvironment()!
+  webRuntimeState.activeEnvironment = active
+  const key = privateStorageName('drafts')
+  const offer = parseWebPairingInput(link(endpoint.replace('agt_mine', 'agt_other')))!
+  storeSelection(offer)
+  saveStoredWebRuntimeEnvironment({ ...active, updatedAt: 1_800_000_000_000 })
+  expect(privateStorageName('drafts')).toBe(key)
+  expect(readStoredWebRuntimeEnvironment()?.endpoints[0].endpoint).toBe(offer.endpoint)
+  storeSelection(parseWebPairingInput(link())!)
+  expect(readStoredWebRuntimeEnvironment()?.id).toBe(active.id)
+})
+
+it('never provisions after the server records the last host deletion', async () => {
+  respond({ ...empty, initial: false })
+  expect(await openConnection('login', signal)).toBe('disconnected')
+  expect(localStorage.getItem(storageKey)).toBeNull()
 })

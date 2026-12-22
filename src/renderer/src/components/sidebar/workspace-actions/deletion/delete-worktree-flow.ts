@@ -1,5 +1,6 @@
 import { selectWorktreesByRepo } from '@/store/workspaces/catalog/workspace-record-fields'
 import { useAppStore } from '@/store/index'
+import { isPadorca } from '@/web/padorca/mode'
 import { getIndexedAllWorktrees } from '@/store/slices/worktrees/listing/worktree-catalog-index'
 import { getWorktreeOnHostFromState } from '@/store/workspaces/selection/worktree-on-host-selector'
 import { findRepoForHost } from '@/store/repos/repo-host-identity'
@@ -94,6 +95,7 @@ export function runWorktreeDelete(worktreeId: string, options: WorktreeDeleteOpt
   const hasLineageChildren = deleteLineage.descendants.length > 0
   // Skip-confirm preferences never authorize discarding unsaved editor text.
   const skipConfirm =
+    !isPadorca &&
     !target.taskFolderRoot &&
     (state.settings?.skipDeleteWorktreeConfirm ?? false) &&
     collectRemovalUnsavedFiles(useAppStore.getState, [target]).length === 0
@@ -113,7 +115,7 @@ export function runWorktreeDelete(worktreeId: string, options: WorktreeDeleteOpt
           ])
         }
       : {}),
-    ...(hasLineageChildren ? { allowSkipConfirm: false } : {})
+    ...(isPadorca || hasLineageChildren ? { allowSkipConfirm: false } : {})
   })
 }
 
@@ -154,6 +156,7 @@ export function runWorktreeBatchDelete(
       : null
   const singleTargetHasLineageChildren = (singleTargetLineage?.descendants.length ?? 0) > 0
   const skipConfirm =
+    !isPadorca &&
     !options.forceConfirm &&
     targets.length === 1 &&
     !targets[0].taskFolderRoot &&
@@ -186,7 +189,7 @@ export function runWorktreeBatchDelete(
             ])
           }
         : {}),
-      ...(options.forceConfirm || singleTargetHasLineageChildren
+      ...(isPadorca || options.forceConfirm || singleTargetHasLineageChildren
         ? { allowSkipConfirm: false }
         : {}),
       ...(options.onDeleted ? { onDeleted: options.onDeleted } : {}),

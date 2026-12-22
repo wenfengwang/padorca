@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { toast } from 'sonner'
 import { callRuntimeRpc } from '@/runtime/rpc/calls/runtime-rpc-call'
+import { isPadorca } from '@/web/padorca/mode'
+import { getActiveWebEnvironmentOrNull } from '@/web/runtime/client/web-active-environment-ref'
 import type { AddRepoExistingWorkspaceSource } from '../../../../../../shared/telemetry/schemas/telemetry-property-schemas'
 import type { Repo } from '../../../../../../shared/repository/repo-types'
 import { getCloneDestinationAutoFill } from '../create/clone-defaults'
@@ -17,6 +19,15 @@ import {
   useCloneFolderOverride,
   type CloneFolderOverride
 } from '../clone-folder/use-clone-folder-override'
+
+function assertPadorcaCloneHost(target: ReturnType<typeof resolveAddRepoRuntimeTarget>): void {
+  if (
+    target.kind === 'environment' &&
+    target.environmentId !== getActiveWebEnvironmentOrNull()?.id
+  ) {
+    throw new Error('The selected host changed. Select the destination again.')
+  }
+}
 
 export function useAddRepoCloneFlow({
   step,
@@ -163,8 +174,11 @@ export function useAddRepoCloneFlow({
       if (await checkCloneFolderTaken(target, isCurrent)) {
         return
       }
+      if (isPadorca) {
+        assertPadorcaCloneHost(target)
+      }
       const repo =
-        target.kind === 'environment'
+        target.kind === 'environment' && !isPadorca
           ? // Cloning is the user's act: it may wake an idle-stopped WSL host (#46567).
             (
               await callRuntimeRpc<{ repo: Repo }>(target, 'repo.clone', cloneArgs, {

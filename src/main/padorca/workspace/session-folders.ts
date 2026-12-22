@@ -29,7 +29,8 @@ export function initHistoryFolders(db: DatabaseSync): void {
 
 export async function listWorkspaces(
   ctx: RuntimeContext,
-  sessionCwds?: readonly (string | null)[]
+  sessionCwds?: readonly (string | null)[],
+  removedCwds: readonly string[] = []
 ): Promise<Workspace[]> {
   const rootUsageChanged =
     sessionCwds &&
@@ -41,7 +42,7 @@ export async function listWorkspaces(
     return [...result, ...(await listSessionFolders(ctx, root))]
   }
   const loaded = new Set(result.map((item) => item.cwd))
-  const missing = new Set<string>()
+  const missing = new Set(removedCwds)
   const additional = await scan([...new Set(sessionCwds)], async (value) => {
     const cwd = relativePath(value || '.', true)
     const home = botHomeAccess(ctx, cwd)
@@ -156,10 +157,18 @@ export async function resolveWorkspace(
 
 export async function resolveSessionWorkspace(
   ctx: RuntimeContext,
-  value: string | null
+  value: string | null,
+  sessionId: string
 ): Promise<Workspace | undefined> {
   const cwd = relativePath(value || '.', true)
   const root = await sandboxRoot(ctx)
+  const retired = ctx.db
+    .prepare(`SELECT 1 FROM padorca_removed_worktree_sessions
+    WHERE projectId=? AND agentId=? AND sessionId=?`)
+    .get(ctx.projectId, ctx.agentId, sessionId)
+  if (retired) {
+    return historyWorkspace(ctx, root, cwd)
+  }
   const home = botHomeAccess(ctx, cwd)
   if (home === 'owned') {
     return sessionFolderAt(ctx, root, cwd)
@@ -178,8 +187,10 @@ export async function resolveSessionWorkspace(
       return undefined
     }
     const restored = ctx.db
-      .prepare('DELETE FROM padorca_history_folders WHERE scope=? AND cwd=?')
-      .run(scope(ctx), cwd)
+      .prepare(`DELETE FROM padorca_history_folders WHERE scope=? AND cwd=? AND NOT EXISTS (
+        SELECT 1 FROM padorca_removed_worktree_sessions WHERE projectId=? AND agentId=? AND cwd=?
+      )`)
+      .run(scope(ctx), cwd, ctx.projectId, ctx.agentId, cwd)
     const rootUsageChanged = cwd === '.' && setRootUsage(ctx, 'session')
     if (restored.changes || rootUsageChanged || (cwd === repo.cwd && !registered)) {
       publishClientEvent(ctx, { type: 'reposChanged' })
@@ -193,7 +204,7 @@ export async function resolveSessionWorkspace(
   }
 }
 
-function historyWorkspace(ctx: RuntimeContext, root: string, cwd: string) {
+export function historyWorkspace(ctx: RuntimeContext, root: string, cwd: string) {
   const nowMissing = new Set(historyFolders(ctx).map((item) => item.worktree.cwd))
   nowMissing.add(cwd)
   if (syncHistory(ctx, root, nowMissing)) {

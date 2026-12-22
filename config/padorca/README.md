@@ -17,6 +17,20 @@ Set `PADORCA_ENV_FILE` to a private runtime file outside the checkout containing
 - `PADORCA_CLOUD_API_URL` (including the API prefix), `PADORCA_CONSOLE_URL` and `PADORCA_PADDOCK_BASE_URL` (origins only for the last two).
 - `PADORCA_KEY_SECRET`: 32 random bytes as 64 hex digits. Keep it stable across restarts.
 
+Optional GitHub HTTPS access requires a **separate Padorca GitHub App**. Set its callback URL to `<origin>/auth/github/callback`, enable expiring user tokens, leave webhooks off and grant only repository Contents (read and write) and mandatory Metadata (read). Do not give the app branch protection bypass rights. Install it on your own GitHub account for selected repositories. Padorca does not use a personal access token or the GitHub CLI.
+
+```dotenv
+PADORCA_GITHUB_APP_ID=
+PADORCA_GITHUB_APP_SLUG=
+PADORCA_GITHUB_CLIENT_ID=
+PADORCA_GITHUB_CLIENT_SECRET=
+PADORCA_GITHUB_PRIVATE_KEY=
+```
+
+Use the app's private PEM with literal `\n` between lines in the private runtime file. Leave all five unset to disable this integration. Partial configuration is a startup error. In Integrations, sign in and select one personal repository per host. Organization installations are not supported. The short-lived installation token is restricted to that repository, with write access only when requested and authorized. Active connections recheck permissions and renew it. Disconnect removes this host's access, not the GitHub App installation, other hosts or existing clones.
+
+Only use a personal E2B host in a **trusted project**. E2B injects Basic authentication for `github.com` outside the sandbox, but anyone able to run code on the host can exercise the access. Domain binding is not project isolation. Disconnect before changing providers or sharing the project: Padorca cannot lock out external project administrators during a provider change. Recreating a lost sandbox keeps the same agent and access. Deleting the host clears its local credentials and stops renewal. Without a live Padorca connection the installation token can remain usable until its GitHub expiry (up to one hour).
+
 Register `<origin>/auth/callback` for OAuth and `<origin>/auth/continue` for the `padorca` project grant. For `https://orca.paddockai.dev`, proxy HTTPS to the loopback port, preserving Host, Origin and WebSocket upgrades:
 
 ```sh

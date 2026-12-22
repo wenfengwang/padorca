@@ -1,7 +1,14 @@
+export type PadorcaHost = {
+  id: string
+  name: string
+  state: 'awake' | 'sleeping' | 'lost'
+}
+
 export type PadorcaAccount = {
   userId: string
   projectId: string
-  agents: { id: string; name: string }[]
+  agents: PadorcaHost[]
+  initial: boolean
 }
 
 export type PadorcaSandboxProvider = {

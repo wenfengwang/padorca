@@ -1,81 +1,155 @@
 import type { DatabaseSync } from 'node:sqlite'
-import { newAgentId, PaddockError, type Agent, type SandboxProvider } from '@paddockai/server'
-import { z } from 'zod'
-import type { PadorcaAccount, PadorcaSandboxProvider } from '../../../shared/padorca/account'
+import { newAgentId, PaddockError, type Agent } from '@paddockai/server'
+import type {
+  PadorcaAccount,
+  PadorcaHost,
+  PadorcaSandboxProvider
+} from '../../../shared/padorca/account'
 import type { Config } from './config'
 import type { Identity } from './index'
+import { hostStore } from './host-store'
 import { RequestError } from './oauth'
 
 const denied = () =>
   new RequestError(403, 'agent_unavailable', 'Select an accessible Paddock agent.')
+const unavailable = () =>
+  new RequestError(409, 'provider_unavailable', 'No default sandbox provider is available.')
 export const isAgentId = (value: string) => /^agt_[\w-]{1,128}$/.test(value)
 
-function summary(agent: Agent) {
+function summary(agent: Agent): PadorcaHost {
   const name = agent.metadata.name
-  return { id: agent.id, name: typeof name === 'string' && name.trim() ? name : agent.id }
+  return {
+    id: agent.id,
+    name: typeof name === 'string' && name.trim() ? name : agent.id,
+    state: agent.sandbox.state
+  }
 }
 
 function list(user: Identity, signal: AbortSignal) {
   return user.paddock.project(user.projectId).agents.list({ limit: 200 }, { signal }).all()
 }
 
-function isHost(user: Identity, id: string, agent: Agent) {
-  return agent.id === id && agent.projectId === user.projectId && agent.metadata.app === 'padorca'
-}
-
-export async function account(user: Identity, signal: AbortSignal): Promise<PadorcaAccount> {
-  const agents = (await list(user, signal)).filter(
-    (agent) => agent.projectId === user.projectId && isAgentId(agent.id)
-  )
-  return {
-    userId: user.userId,
-    projectId: user.projectId,
-    agents: agents.map(summary)
-  }
-}
-
-export async function assertAgent(user: Identity, id: string, signal: AbortSignal) {
-  if (!isAgentId(id)) {
-    throw denied()
-  }
-  await user.authorize(signal)
-  const agent = await user.paddock.agent(id).get({ signal })
-  if (agent.id !== id || agent.projectId !== user.projectId) {
-    throw denied()
-  }
-  user.assertLive()
-}
-
-function listProviders(user: Identity, signal: AbortSignal) {
-  return user.paddock
+export async function providers(
+  user: Identity,
+  signal: AbortSignal
+): Promise<PadorcaSandboxProvider[]> {
+  const data = await user.paddock
     .project(user.projectId)
     .sandboxProviders.list({ limit: 200 }, { signal })
     .all()
+  return data
+    .filter((provider) => provider.scope === 'deployment' && provider.kind !== 'ssh')
+    .map(({ id, name, kind, scope, default: isDefault }) => ({
+      id,
+      name,
+      kind,
+      scope,
+      default: isDefault,
+      inUse: false
+    }))
 }
 
-export function createInitialHosts(db: DatabaseSync, config: Config) {
-  db.exec(`CREATE TABLE IF NOT EXISTS padorca_initial_hosts (
-    owner TEXT PRIMARY KEY, agent_id TEXT NOT NULL UNIQUE, provider TEXT NOT NULL,
-    ready INTEGER NOT NULL DEFAULT 0
-  ) STRICT`)
-  const read = db.prepare(
-    'SELECT agent_id, provider, ready FROM padorca_initial_hosts WHERE owner=?'
-  )
-  const reserve = db.prepare(
-    'INSERT INTO padorca_initial_hosts(owner,agent_id,provider) VALUES (?,?,?)'
-  )
-  const confirm = db.prepare(
-    'UPDATE padorca_initial_hosts SET ready=1 WHERE owner=? AND agent_id=?'
-  )
-  const provisioning = new Map<string, Promise<string>>()
+export type Hosts = ReturnType<typeof createHosts>
 
-  async function provision(owner: string, user: Identity, signal: AbortSignal) {
-    const row = read.get(owner)
-    const id = row ? String(row.agent_id) : newAgentId()
-    if (row?.ready) {
-      return id
+export function createHosts(db: DatabaseSync, config: Config) {
+  const { ownerOf, binding, history, byRequest, reserve, confirm, forget } = hostStore(db, config)
+  const pending = new Map<string, Promise<unknown>>()
+
+  async function serialize<T>(user: Identity, operation: () => Promise<T>): Promise<T> {
+    const key = ownerOf(user)
+    const task = (pending.get(key) ?? Promise.resolve()).then(operation, operation)
+    pending.set(key, task)
+    try {
+      return await task
+    } finally {
+      if (pending.get(key) === task) {
+        pending.delete(key)
+      }
     }
+  }
+
+  function matches(user: Identity, id: string, agent: Agent) {
+    const row = binding(user, id)
+    return (
+      row &&
+      isAgentId(id) &&
+      agent.id === id &&
+      agent.projectId === user.projectId &&
+      agent.metadata.app === 'padorca' &&
+      (row.provider === null || row.provider === agent.sandboxProvider) &&
+      agent.sandbox.scope === 'deployment' &&
+      agent.sandbox.provider === agent.sandboxProvider
+    )
+  }
+
+  async function assertAgent(user: Identity, id: string, signal: AbortSignal): Promise<Agent> {
+    await user.authorize(signal)
+    if (!isAgentId(id) || binding(user, id)?.phase !== 'ready') {
+      throw denied()
+    }
+    const agent = await user.paddock.agent(id).get({ signal })
+    signal.throwIfAborted()
+    user.assertLive()
+    if (!matches(user, id, agent)) {
+      throw denied()
+    }
+    return agent
+  }
+
+  function initialId(user: Identity) {
+    const owner = ownerOf(user)
+    const row = byRequest.get(owner, 'initial')
+    if (user.boundAgentId && binding(user, user.boundAgentId)) {
+      return user.boundAgentId
+    }
+    return row && row.phase !== 'deleted' ? String(row.agent_id) : undefined
+  }
+
+  async function account(user: Identity, signal: AbortSignal): Promise<PadorcaAccount> {
+    const owner = ownerOf(user)
+    const agents: PadorcaHost[] = []
+    for (const agent of await list(user, signal)) {
+      if (matches(user, agent.id, agent)) {
+        confirm.run(owner, agent.id)
+        agents.push(summary(agent))
+      }
+    }
+    const id = initialId(user)
+    return {
+      userId: user.userId,
+      projectId: user.projectId,
+      agents,
+      initial:
+        !history.get(owner) ||
+        !!(
+          id &&
+          (binding(user, id)?.phase === 'pending' ||
+            agents.some((agent) => agent.id === id && agent.state !== 'lost'))
+        )
+    }
+  }
+
+  async function provision(
+    user: Identity,
+    requestId: string,
+    name: string,
+    signal: AbortSignal,
+    sandboxProvider?: string
+  ) {
+    const owner = ownerOf(user)
+    const row = byRequest.get(owner, requestId)
+    const id = row ? String(row.agent_id) : newAgentId()
     if (row) {
+      if (
+        row.requested_name !== name ||
+        (sandboxProvider && row.provider !== sandboxProvider) ||
+        !binding(user, id)
+      ) {
+        throw denied()
+      }
+      if (row.phase === 'ready') {
+        return assertAgent(user, id, signal)
+      }
       // A previous create may have committed without returning a response.
       const existing = await user.paddock
         .agent(id)
@@ -87,122 +161,111 @@ export function createInitialHosts(db: DatabaseSync, config: Config) {
           throw error
         })
       if (existing) {
-        if (!isHost(user, id, existing) || existing.sandboxProvider !== row.provider) {
+        if (!matches(user, id, existing)) {
           throw denied()
         }
         confirm.run(owner, id)
-        return id
+        return existing
       }
     }
-    const provider = (await listProviders(user, signal)).find(
-      (item) => item.scope === 'deployment' && item.default && item.kind !== 'ssh'
+    const provider = (await providers(user, signal)).find((item) =>
+      sandboxProvider ? item.id === sandboxProvider : item.default
     )
     if (!provider?.id || (row && provider.id !== row.provider)) {
-      throw new RequestError(
-        409,
-        'provider_unavailable',
-        'No default sandbox provider is available.'
-      )
+      throw unavailable()
     }
     await user.authorize(signal)
     signal.throwIfAborted()
     user.assertLive()
     if (!row) {
-      reserve.run(owner, id, provider.id)
+      reserve.run(owner, id, provider.id, requestId, name)
     }
     const agent = await user.paddock
       .project(user.projectId)
       .agents.create(
-        { id, metadata: { app: 'padorca', name: 'Orca Server' }, sandboxProvider: provider.id },
+        { id, metadata: { app: 'padorca', name }, sandboxProvider: provider.id },
         { signal, author: { id: user.userId }, idempotencyKey: id }
       )
-    if (!isHost(user, id, agent) || agent.sandboxProvider !== provider.id) {
+    if (!matches(user, id, agent)) {
       throw denied()
     }
     confirm.run(owner, id)
-    return id
+    return agent
   }
 
-  function personalHost(user: Identity, signal: AbortSignal) {
-    const preview = config.hostBinding
-    if (preview?.userId === user.userId && preview.projectId === user.projectId) {
-      throw denied()
-    }
-    const owner = JSON.stringify([config.issuer, user.userId, user.projectId])
-    let pending = provisioning.get(owner)
-    if (!pending) {
-      pending = provision(owner, user, signal).finally(() => provisioning.delete(owner))
-      provisioning.set(owner, pending)
-    }
-    return pending
-  }
-
-  return async function initialHost(user: Identity, signal: AbortSignal) {
-    await user.authorize(signal)
-    const id = user.boundAgentId ?? (await personalHost(user, signal))
-    const agent = await user.paddock.agent(id).get({ signal })
-    if (
-      !isHost(user, id, agent) ||
-      !(await list(user, signal)).some((item) => isHost(user, id, item))
-    ) {
-      throw denied()
-    }
-    await user.authorize(signal)
-    return id
-  }
-}
-
-function exclusive(provider: SandboxProvider) {
-  return provider.scope === 'project' && provider.kind === 'ssh'
-}
-
-export async function providers(
-  user: Identity,
-  signal: AbortSignal
-): Promise<PadorcaSandboxProvider[]> {
-  const data = await listProviders(user, signal)
-  const agents = data.some(exclusive) ? await list(user, signal) : []
-  const held = new Set(
-    agents.flatMap((agent) =>
-      agent.projectId === user.projectId ? [agent.sandboxProvider, agent.sandbox.provider] : []
-    )
-  )
-  return data.map((provider) => ({
-    id: provider.id,
-    name: provider.name,
-    kind: provider.kind,
-    scope: provider.scope,
-    default: provider.default,
-    inUse: exclusive(provider) && (provider.orphans.length > 0 || held.has(provider.id))
-  }))
-}
-
-export async function createAgent(user: Identity, body: unknown, signal: AbortSignal) {
-  const input = z
-    .strictObject({
-      name: z.string().trim().min(1).max(64),
-      sandboxProvider: z.string().min(1).max(128)
+  function pairingTarget(user: Identity, requested: string | undefined, signal: AbortSignal) {
+    return serialize(user, async () => {
+      await user.authorize(signal)
+      let id = requested ?? initialId(user)
+      if (!id) {
+        if (history.get(ownerOf(user))) {
+          throw denied()
+        }
+        id = (await provision(user, 'initial', 'Orca Server', signal)).id
+      } else if (!requested && binding(user, id)?.phase === 'pending') {
+        await provision(user, 'initial', 'Orca Server', signal)
+      }
+      const agent = await assertAgent(user, id, signal)
+      if (
+        agent.sandbox.state === 'lost' ||
+        !(await list(user, signal)).some((item) => item.id === id && matches(user, id, item))
+      ) {
+        throw denied()
+      }
+      await user.authorize(signal)
+      return id
     })
-    .safeParse(body)
-  if (!input.success) {
-    throw new RequestError(400, 'invalid_agent', 'Provide an agent name and sandbox provider.')
   }
-  const { name, sandboxProvider } = input.data
-  if (!(await providers(user, signal)).some((item) => item.id === sandboxProvider && !item.inUse)) {
-    throw new RequestError(409, 'provider_unavailable', 'Select an available sandbox provider.')
-  }
-  const agent = await user.paddock
-    .project(user.projectId)
-    .agents.create(
-      { metadata: { app: 'padorca', name }, sandboxProvider },
-      { signal, author: { id: user.userId } }
-    )
-  if (
-    agent.projectId !== user.projectId ||
-    !isAgentId(agent.id) ||
-    agent.sandboxProvider !== sandboxProvider
+
+  function create(
+    user: Identity,
+    input: { requestId: string; name: string; sandboxProvider?: string },
+    signal: AbortSignal
   ) {
-    throw denied()
+    return serialize(user, async () => {
+      await user.authorize(signal)
+      const agent = await provision(
+        user,
+        input.requestId,
+        input.name,
+        signal,
+        input.sandboxProvider
+      )
+      await user.authorize(signal)
+      return summary(agent)
+    })
   }
-  return summary(agent)
+
+  function change(
+    user: Identity,
+    id: string,
+    action: 'delete' | 'rebuild' | { name: string },
+    signal: AbortSignal
+  ) {
+    return serialize(user, async () => {
+      const current = await assertAgent(user, id, signal)
+      await user.authorize(signal)
+      signal.throwIfAborted()
+      const agent = user.paddock.agent(id)
+      const options = { signal, author: { id: user.userId } }
+      if (action === 'delete') {
+        await agent.delete(options)
+        // Keep the owner's provisioning history even after their last host is gone.
+        forget.run(ownerOf(user), id)
+      } else if (action === 'rebuild') {
+        if (current.sandbox.state !== 'lost') {
+          throw new RequestError(409, 'not_lost', 'Only a lost sandbox can be rebuilt.')
+        }
+        await agent.recreateSandbox(options)
+      } else {
+        const updated = await agent.update({ metadata: { name: action.name } }, options)
+        if (!matches(user, id, updated)) {
+          throw denied()
+        }
+      }
+      return { id }
+    })
+  }
+
+  return { account, assertAgent, pairingTarget, create, change }
 }

@@ -11,7 +11,7 @@ export function webHeaders(publicUrl: URL) {
   const wsOrigin = `${publicUrl.protocol === 'https:' ? 'wss' : 'ws'}://${publicUrl.host}`
   const csp = [
     "default-src 'self'",
-    `connect-src 'self' ${wsOrigin}`,
+    `connect-src 'self' blob: ${wsOrigin}`,
     "img-src 'self' data: blob:",
     "font-src 'self' data:",
     "media-src 'self' data: blob:",

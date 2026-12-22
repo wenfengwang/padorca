@@ -11,8 +11,17 @@ type AccountIdentity = Pick<PadorcaAccount, 'userId' | 'projectId'>
 let owner: AccountIdentity | null = null
 let targets = new Map<string, string>()
 let revoked = false
+let account: PadorcaAccount | null = null
+let privateOwner: string | undefined
 
-export async function authenticate(signal: AbortSignal): Promise<AccountIdentity | null> {
+export function getPadorcaAccount(): PadorcaAccount {
+  if (!account || revoked) {
+    throw new Error('No authenticated Paddock account.')
+  }
+  return account
+}
+
+export async function authenticate(signal: AbortSignal): Promise<PadorcaAccount | null> {
   if (revoked) {
     return null
   }
@@ -31,7 +40,7 @@ export async function authenticate(signal: AbortSignal): Promise<AccountIdentity
   if (!response.ok) {
     throw new Error('Could not load the Paddock account.')
   }
-  const { userId, projectId, agents }: PadorcaAccount = await response.json()
+  const { userId, projectId, agents, initial }: PadorcaAccount = await response.json()
   signal.throwIfAborted()
   if (
     typeof userId !== 'string' ||
@@ -42,19 +51,20 @@ export async function authenticate(signal: AbortSignal): Promise<AccountIdentity
   ) {
     throw new Error('Invalid Paddock account.')
   }
-  if (owner && (owner.userId !== userId || owner.projectId !== projectId)) {
+  if (revoked || (owner && (owner.userId !== userId || owner.projectId !== projectId))) {
     revoked = true
     return null
   }
   const allowed = new Map<string, string>()
-  for (const { id } of agents) {
-    if (typeof id === 'string' && id) {
+  for (const { id, state } of agents) {
+    if (typeof id === 'string' && id && state !== 'lost') {
       allowed.set(runtimeEndpoint(id), id)
     }
   }
   owner ??= { userId, projectId }
   targets = allowed
-  return owner
+  account = { ...owner, agents, initial }
+  return account
 }
 
 export function runtimeEndpoint(agentId: string): string {
@@ -72,7 +82,12 @@ export function isAllowedRuntimeEndpoint(endpoint: string): boolean {
   return !isPadorca || (!revoked && targets.has(endpoint))
 }
 
-function agentForEnvironment(environment: StoredWebRuntimeEnvironment): string | undefined {
+export function getActivePadorcaAgentId(): string | undefined {
+  const active = getActiveWebEnvironmentOrNull('loaded')
+  return isPadorca && !revoked && active ? agentForEnvironment(active) : undefined
+}
+
+export function agentForEnvironment(environment: StoredWebRuntimeEnvironment): string | undefined {
   const [entry] = environment.endpoints
   if (
     environment.endpoints.length !== 1 ||
@@ -101,6 +116,10 @@ export function accountStorageName(name: string): string {
 
 export function rememberHostChoice(choice: 'disconnected' | 'attempted'): void {
   if (isPadorca) {
+    const active = getActivePadorcaAgentId()
+    if (choice === 'disconnected' && active) {
+      localStorage.removeItem(accountStorageName(`host:${active}`))
+    }
     localStorage.setItem(accountStorageName('initialPairing'), choice)
   }
 }
@@ -109,10 +128,10 @@ export function privateStorageName(name: string): string {
   if (!isPadorca) {
     return name
   }
-  const environment = getActiveWebEnvironmentOrNull('loaded')
-  const agentId = environment && agentForEnvironment(environment)
-  if (!owner || !agentId) {
+  // A switch replaces the document. Late unload writes still belong to the old host.
+  privateOwner ??= getActivePadorcaAgentId()
+  if (!owner || !privateOwner) {
     throw new Error('No paired runtime environment.')
   }
-  return `padorca:${JSON.stringify([owner.userId, owner.projectId, agentId])}:${name}`
+  return `padorca:${JSON.stringify([owner.userId, owner.projectId, privateOwner])}:${name}`
 }

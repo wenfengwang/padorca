@@ -1,6 +1,7 @@
 import { getWorktreeHostIdentity } from '../../../../../../shared/worktree/host-qualified-identity'
 import { isFolderRepo } from '../../../../../../shared/repository/repo-kind'
 import { translate } from '@/i18n/i18n'
+import { isPadorca } from '@/web/padorca/mode'
 import type { Translate } from '@/i18n/use-translate'
 import type { Repo } from '../../../../../../shared/repository/repo-types'
 import type { Worktree } from '../../../../../../shared/worktree/types'
@@ -102,23 +103,29 @@ export function getDeleteWorktreeDialogCopy(
     targetClassName: args.isBatchDelete
       ? 'font-medium text-foreground'
       : 'break-all font-medium text-foreground',
-    description: args.hasTaskFolder
-      ? taskDeletionDescription(args.isBatchDelete, t)
-      : args.isBatchDelete
-        ? getBatchDeleteDescription(
-            args.worktreeCount,
-            getDeleteRemovalScope(args.worktreeCount, args.folderWorkspaceDeleteCount),
-            t
+    description:
+      isPadorca && !args.isFolderWorkspaceDelete && !args.folderWorkspaceDeleteCount
+        ? t(
+            'web.padorca.deleteWorktrees',
+            'Deletes clean, unused worktrees from disk. Branches and chat history are kept.'
           )
-        : args.isFolderWorkspaceDelete
-          ? t(
-              'auto.components.sidebar.DeleteWorktreeDialog.removeSingleFolderFromOrca',
-              'Removes it from Orca. The folder on disk is kept.'
-            )
-          : t(
-              'auto.components.sidebar.DeleteWorktreeDialog.deleteSingleWorktreeAndBranch',
-              'Deletes this workspace from disk. Merged branches are deleted too.'
-            ),
+        : args.hasTaskFolder
+          ? taskDeletionDescription(args.isBatchDelete, t)
+          : args.isBatchDelete
+            ? getBatchDeleteDescription(
+                args.worktreeCount,
+                getDeleteRemovalScope(args.worktreeCount, args.folderWorkspaceDeleteCount),
+                t
+              )
+            : args.isFolderWorkspaceDelete
+              ? t(
+                  'auto.components.sidebar.DeleteWorktreeDialog.removeSingleFolderFromOrca',
+                  'Removes it from Orca. The folder on disk is kept.'
+                )
+              : t(
+                  'auto.components.sidebar.DeleteWorktreeDialog.deleteSingleWorktreeAndBranch',
+                  'Deletes this workspace from disk. Merged branches are deleted too.'
+                ),
     mainWorktreeBlocker: args.isFolderWorkspaceDelete
       ? t(
           'auto.components.sidebar.DeleteWorktreeDialog.removeFolderProjectInstead',

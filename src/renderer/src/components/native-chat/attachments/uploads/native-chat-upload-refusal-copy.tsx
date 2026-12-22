@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useMemo, useSyncExternalStore } from 'react'
 import { RotateCw } from 'lucide-react'
-import * as Att from '../../../../../../shared/agent-session/agent-session-attachments'
+import { chatAttachmentMaxBytes } from '@/web/padorca/attachment-limits'
 import { nativeChatTextAttachmentParts } from '../../../../../../shared/native-chat/attachments/native-chat-text-attachment-references'
 import { toRuntimeExecutionHostId } from '../../../../../../shared/execution-host/execution-host'
 import { translate } from '@/i18n/i18n'
@@ -22,7 +22,7 @@ export type IntakeRefusalInput =
   | { kind: 'over-limit' | 'missing' | 'permission-denied'; name: string }
   | { kind: 'old-host'; environmentId: string }
 export type IntakeRefusal = IntakeRefusalInput & { id: number }
-const LIMIT = `${Math.max(1, Math.ceil(Att.AGENT_SESSION_ATTACHMENT_MAX_BYTES / (1024 * 1024)))} MB`
+const LIMIT = `${Math.max(1, Math.ceil(chatAttachmentMaxBytes / (1024 * 1024)))} MB`
 const EMPTY_REFUSALS: readonly IntakeRefusal[] = []
 const EMPTY_FAILED: { path: string; state: Failed }[] = []
 const refusalsByScope = new Map<string, readonly IntakeRefusal[]>()

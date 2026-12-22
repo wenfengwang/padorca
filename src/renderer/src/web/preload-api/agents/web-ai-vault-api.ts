@@ -39,6 +39,7 @@ import {
   runtimeAiVaultDeleteSessionParams
 } from '../../../../../shared/ai-vault/contracts/ai-vault-runtime-session-delete'
 import { requireActiveEnvironment } from '../../runtime/client/web-runtime-session'
+import { isPadorca } from '../../padorca/mode'
 import { noopUnsubscribe } from '../web-storage'
 import { translate } from '@/i18n/i18n'
 
@@ -82,16 +83,34 @@ export function createWebAiVaultApi(): NonNullable<Partial<PreloadApi>['aiVault'
           : {}),
         scopePaths: args?.scopePaths,
         ...(args?.scopeOnly === true ? { scopeOnly: true } : {}),
-        executionHostId
-      }).then((result) =>
-        // Fence later host mutations on these rows to the pairing that listed them.
-        result.sessions
-          ? {
-              ...result,
-              sessions: result.sessions.map((session) => ({ ...session, hostPairingRevision }))
-            }
-          : result
-      )
+        ...(isPadorca ? {} : { executionHostId })
+      }).then((result) => {
+        if (isPadorca) {
+          assertEnvironmentPairing(environment.id, hostPairingRevision)
+          const runtimeId = requireActiveEnvironment().runtimeId
+          if (
+            !runtimeId ||
+            result.sessions.some(
+              (session) => session.executionHostId !== toRuntimeExecutionHostId(runtimeId)
+            )
+          ) {
+            return webAiVaultUnavailableResult(executionHostId)
+          }
+        }
+        return {
+          ...result,
+          sessions: result.sessions.map((session) => ({
+            ...session,
+            ...(isPadorca
+              ? {
+                  executionHostId,
+                  id: `${executionHostId}:${session.agent}:${session.sessionId}:${session.filePath}`
+                }
+              : {}),
+            hostPairingRevision
+          }))
+        }
+      })
     },
     resolveSessionTitles: (args: AiVaultSessionTitlesArgs) => {
       const environment = requireActiveEnvironment()
