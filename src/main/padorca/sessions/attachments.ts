@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import type { InputItem, SessionMessage } from '@paddockai/server'
+import type { Attachment, SessionMessage } from '@paddockai/server'
 import { lookup } from 'mime-types'
 import type { z } from 'zod'
 import {
@@ -256,11 +256,11 @@ export async function withUploads<T>(
   }
 }
 
-export function confirmUploads(input: InputItem, paths: string[], entries: Entries | null) {
+export function confirmUploads(files: Attachment[], paths: string[], entries: Entries | null) {
   if (
-    input.attachments.length !== paths.length ||
+    files.length !== paths.length ||
     entries?.some(({ name, upload }, index) => {
-      const file = input.attachments[index]
+      const file = files[index]
       return (
         file?.name !== name || file.size !== upload.data.length || file.sha256 !== upload.sha256
       )

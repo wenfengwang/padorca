@@ -98,11 +98,8 @@ async function assertIdle(ctx: RuntimeContext, root: string, path: string) {
     ) {
       refuse('Finish the running, queued or waiting work in this worktree before deleting it.')
     }
-    for (const kind of ['threads', 'tasks'] as const) {
-      const running = summary.background?.[kind] ?? summary.children?.[kind]
-      if (!running || running.some(({ count }) => count !== 0)) {
-        refuse('Cannot verify that all background work in this worktree has stopped.')
-      }
+    if (!summary.background?.every(({ running }) => running === 0)) {
+      refuse('Cannot verify that all background work in this worktree has stopped.')
     }
   }
   return affected

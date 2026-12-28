@@ -9,6 +9,7 @@ import { afterEach, expect, test } from 'vitest'
 import type { RuntimeContext } from '../context'
 import { observeChanges } from '../bootstrap/tab-changes'
 import { checkouts, initCatalog, register } from './catalog'
+import { execResponse } from './exec.test-fixture'
 import { gitCalls, gitStreams } from './git'
 
 const url = 'https://github.com/example/fixture.git'
@@ -53,7 +54,7 @@ function fixture(
     fetch: async (_url, init) => {
       if (init?.method === 'GET') {
         return Response.json({
-          data: [{ type: 'directory', path: 'fixture/.git' }],
+          data: [{ type: 'directory', path: '/home/user/workspace/fixture/.git' }],
           nextCursor: null
         })
       }
@@ -74,19 +75,7 @@ function fixture(
         env: { ...env, ...request.env, GIT_ALLOW_PROTOCOL: 'file' },
         input: request.stdin ?? ''
       })
-      const exit = { exitCode: result.status, signal: result.signal, durationMs: 1 }
-      if (new Headers(init?.headers).get('accept') === 'text/event-stream') {
-        return new Response(
-          `event: stderr\ndata: ${JSON.stringify({ data: result.stderr })}\n\nevent: exit\ndata: ${JSON.stringify(exit)}\n\n`,
-          { headers: { 'Content-Type': 'text/event-stream' } }
-        )
-      }
-      return Response.json({
-        ...exit,
-        stdout: result.stdout,
-        stderr: result.stderr,
-        truncated: false
-      })
+      return execResponse(result)
     }
   })
   const ctx: RuntimeContext = {

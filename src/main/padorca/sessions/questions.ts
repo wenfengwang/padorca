@@ -1,5 +1,10 @@
 import { createHash } from 'node:crypto'
-import type { PendingQuestion, Question, QuestionItem, Session } from '@paddockai/server'
+import type {
+  PendingQuestion,
+  Question,
+  Session,
+  SessionQuestionAskedItem
+} from '@paddockai/server'
 import type {
   AgentJournalQuestion,
   AgentJournalQuestionItem,
@@ -30,17 +35,19 @@ function question(input: Question): AgentJournalQuestion {
   }
 }
 
-export function questionBody(item: PendingQuestion | QuestionItem): AgentJournalQuestionItem {
-  const questions = item.questions.map(question)
+export function questionBody(
+  item: PendingQuestion | SessionQuestionAskedItem
+): AgentJournalQuestionItem {
   const result = 'state' in item ? item : undefined
+  const questions = ('data' in item ? item.data : item).questions.map(question)
   const answers =
-    result?.answers &&
-    Object.entries(result.answers).map(([questionId, answer]) => ({
+    result?.answer &&
+    Object.entries(result.answer.answers).map(([questionId, answer]) => ({
       questionId,
       optionIds: answer.optionIds,
       ...(answer.text === undefined ? {} : { other: answer.text })
     }))
-  const at = result?.answeredAt?.recordedAt ?? result?.answeredAt?.occurredAt
+  const at = result?.answer?.at.recordedAt ?? result?.answer?.at.occurredAt
   return {
     kind: 'question',
     question: questions[0]?.question ?? '',

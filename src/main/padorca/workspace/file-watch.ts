@@ -16,7 +16,7 @@ export const watchFiles: RuntimeStream = async (ctx, value, emit) => {
   let ready = false
   const ownPath = (value: string) => {
     try {
-      const path = posix.isAbsolute(value) ? inside(root, value) : value
+      const path = inside(root, value)
       if (path === worktree.cwd) {
         return worktree.path
       }

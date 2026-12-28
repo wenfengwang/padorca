@@ -243,23 +243,18 @@ export async function gitIdentity(ctx: RuntimeContext, root: string, cwd: string
 
 export async function readEntries(
   ctx: RuntimeContext,
-  cwd: string,
-  recursive = false
-): Promise<FileEntry[]> {
+  cwd: string
+): Promise<{ name: string; type: FileEntry['type'] }[]> {
   scope(ctx)
-  const entries: FileEntry[] = []
-  for await (const entry of ctx.agent.files.list(
-    {
-      ...(cwd === '.' ? {} : { path: relativePath(cwd) }),
-      recursive,
-      limit: 200
-    },
+  const entries: { name: string; type: FileEntry['type'] }[] = []
+  for await (const { path, type } of ctx.agent.files.list(
+    { ...(cwd === '.' ? {} : { path: relativePath(cwd) }), limit: 200 },
     { signal: ctx.signal }
   )) {
     if (entries.length >= 50000) {
       throw new RuntimeError('result_too_large', 'Too many files to list.')
     }
-    entries.push(entry)
+    entries.push({ name: posix.basename(path), type })
   }
   return entries
 }

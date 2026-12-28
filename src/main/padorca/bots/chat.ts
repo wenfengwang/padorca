@@ -80,10 +80,10 @@ export function openHome(ctx: RuntimeContext, id: string): Promise<Bot> {
     const input = await recordedInput(ctx, chat, view, kickoffId)
     if (
       !input ||
-      input.actor.kind !== 'user' ||
+      input.actor?.kind !== 'user' ||
       input.actor.id !== ctx.userId ||
       input.threadId !== 'main' ||
-      input.message.kind !== 'user.text' ||
+      input.message?.kind !== 'user.text' ||
       input.message.text !== text
     ) {
       conflict()

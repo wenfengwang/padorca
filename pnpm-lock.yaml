@@ -2385,7 +2385,7 @@ packages:
     os: [win32]
 
   '@paddockai/server@file:config/vendor/paddockai/paddockai-server-0.1.0.tgz':
-    resolution: {integrity: sha512-gojIi/NzLUDQRu+UQsxPz+vj6pdeSP3QsE0o50O9kaxfWzrGuB7q1Au+wjDksDCEFNdc4LkXOUQxjgn2FwUHZw==, tarball: file:config/vendor/paddockai/paddockai-server-0.1.0.tgz}
+    resolution: {integrity: sha512-SulffNQYPVnayWHWVWjfdfxT6O1L+5v3SWBTQMinSLQHfrQTnJ1Wh29K5C8MSXDT9pPsqFaPg3tZDtoXDbhzVQ==, tarball: file:config/vendor/paddockai/paddockai-server-0.1.0.tgz}
     version: 0.1.0
 
   '@parcel/watcher-android-arm64@2.6.0':

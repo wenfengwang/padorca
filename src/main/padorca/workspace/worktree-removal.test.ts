@@ -15,6 +15,7 @@ import {
   closeSessionTab
 } from '../sessions/inventory'
 import { listWorkspaceHistory } from '../sessions/workspace-history'
+import { execResponse } from './exec.test-fixture'
 import { initWorkspace } from './index'
 import { repositoryCalls } from './repositories'
 import { resolveRepositoryCheckout } from './catalog'
@@ -36,12 +37,7 @@ function fixture(root: string, db: DatabaseSync) {
     if (result.error) {
       throw result.error
     }
-    return {
-      exitCode: result.status,
-      stdout: result.stdout,
-      stderr: result.stderr,
-      signal: result.signal
-    }
+    return result
   }
   const git = (...args: string[]) => {
     const result = command('.', [
@@ -54,7 +50,7 @@ function fixture(root: string, db: DatabaseSync) {
       'user.email=git@example.invalid',
       ...args
     ])
-    if (result.exitCode) {
+    if (result.status) {
       throw new Error(result.stderr)
     }
     return result.stdout.trim()
@@ -73,10 +69,10 @@ function fixture(root: string, db: DatabaseSync) {
             env: z.record(z.string(), z.string())
           })
           .parse(JSON.parse(String(options?.body)))
-        return Response.json(command(request.cwd, request.command, request.env))
+        return execResponse(command(request.cwd, request.command, request.env))
       }
       if (options?.method === 'GET' && path.endsWith('/sessions')) {
-        return Response.json({ data: sessions, nextCursor: null, watchCursor: 'start' })
+        return Response.json({ data: sessions, nextCursor: null })
       }
       if (options?.method === 'GET' && path.endsWith('/terminals')) {
         return Response.json({ data: terminals })
@@ -210,7 +206,7 @@ test.skipIf(process.platform !== 'linux')(
         running: false,
         queued: 0,
         pendingQuestions: [],
-        background: { threads: [], tasks: [] },
+        background: [{ kind: 'shell', direct: true, running: 0, total: 1 }],
         turns: 1,
         lastActivityAt: '2026-01-01T00:00:00Z'
       }
@@ -228,8 +224,8 @@ test.skipIf(process.platform !== 'linux')(
         { running: true },
         { queued: 1 },
         { pendingQuestions: [{}] },
-        { background: { threads: null, tasks: [] } },
-        { background: { threads: [], tasks: [{ count: 1 }] } }
+        { background: [{ kind: 'subagent', direct: true, running: null, total: 0 }] },
+        { background: [{ kind: 'shell', direct: true, running: 1, total: 1 }] }
       ]) {
         sessions[0] = { ...session, summary: { ...summary, ...busy } }
         await expect(remove(reviewed)).rejects.toThrow(/work/)
