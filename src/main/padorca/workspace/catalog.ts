@@ -129,16 +129,13 @@ export async function register(
 
 async function discover(ctx: RuntimeContext, root: string): Promise<void> {
   const entries = await readEntries(ctx, '.')
-  if (entries.some((entry) => entry.path === '.git')) {
+  if (entries.some(({ name }) => name === '.git')) {
     await register(ctx, root, '.', 'git')
     return
   }
-  const children = entries.filter(
-    (entry) =>
-      entry.type === 'directory' && !entry.path.startsWith('.') && !entry.path.includes('/')
-  )
-  const discovered = await scan(children, async (entry) => {
-    const cwd = relativePath(entry.path)
+  const children = entries.filter(({ name, type }) => type === 'directory' && !name.startsWith('.'))
+  const discovered = await scan(children, async ({ name }) => {
+    const cwd = relativePath(name)
     const marker = await statPath(ctx, posix.join(cwd, '.git'))
     return marker?.isDirectory ? [await register(ctx, root, cwd, 'git')] : []
   })

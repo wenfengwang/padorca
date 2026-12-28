@@ -4,7 +4,7 @@ import { agentSessionAttachmentAppends } from '../../../shared/agent-session/age
 import { readAttachmentBase64InRanges } from '../../../shared/agent-session/agent-session-attachment-paged-read'
 import { nativeChatAttachmentPaths } from '../../../shared/native-chat/attachments/native-chat-text-attachment-references'
 import { commitUpload, startUpload } from './attachments'
-import { Paddock, type InputAttachment } from '@paddockai/server'
+import { Paddock, type Attachment } from '@paddockai/server'
 import { afterEach, expect, test, vi } from 'vitest'
 import { structuredAgentSessionCreateParams } from '../../../shared/agent-session/lifecycle/operations/structured-agent-session-create'
 import { structuredAgentSessionPayloadFingerprint } from '../../../shared/agent-session/lifecycle/operations/structured-agent-session-mutation'
@@ -20,7 +20,7 @@ import { WEB_RUNTIME_CLIENT_CAPABILITIES } from '../../../shared/remote-runtime/
 import type { RuntimeContext } from '../context'
 import { reserveChat } from './access'
 import { history, subscribe } from './history'
-import { initSessions, listSessionInventory, sessionCalls } from './index'
+import { initSessions, listSessionInventory, sessionCalls, watchSessionTabs } from './index'
 
 vi.mock('../workspace', () => {
   const workspace = { id: 'fixture-tree', cwd: 'project/feature' }
@@ -58,7 +58,6 @@ const snapshot = {
   nextCursor: null
 }
 const input = {
-  kind: 'input',
   id: 'msg_existing',
   threadId: 'main',
   turnId: null,
@@ -66,8 +65,7 @@ const input = {
   at,
   state: 'queued',
   actor: { kind: 'user', id: 'reader', name: 'Reader' },
-  attachments: [],
-  message: { kind: 'user.text', text: 'hello', metadata: {} }
+  message: { id: 'msg_existing', kind: 'user.text', text: 'hello', metadata: {} }
 }
 const body = structuredAgentSessionSendBody('hello', [])
 const databases: DatabaseSync[] = []
@@ -110,7 +108,7 @@ test('a session id, a list row and a watch snapshot cannot cross the selected ag
       writes.push(path)
     }
     if (path.endsWith('/sessions')) {
-      return Response.json({ data: [session, foreign], nextCursor: null, watchCursor: 'first' })
+      return Response.json({ data: [session, foreign], nextCursor: null })
     }
     if (path.endsWith('/watch')) {
       return events([['snapshot', { session: { ...foreign, id: session.id } }]])
@@ -207,15 +205,12 @@ test.each([
           cwd: data.cwd,
           externalId: data.externalId
         }
-        queued = {
-          ...input,
-          id: data.message.messageId,
-          message: { ...input.message, ...data.message }
-        }
+        const { messageId: id, ...message } = data.message
+        queued = { ...input, id, message: { ...input.message, ...message, id } }
         throw new Error('reply lost')
       }
       if (path.endsWith('/sessions')) {
-        return Response.json({ data: [created], nextCursor: null, watchCursor: 'first' })
+        return Response.json({ data: [created], nextCursor: null })
       }
       return Response.json(
         path.endsWith('/view') ? { ...snapshot, ...created, queue: [queued] } : created
@@ -284,7 +279,7 @@ async function upload(ctx: RuntimeContext, sessionId: string, name: string, data
   return (await commitUpload(ctx, upload)).path
 }
 
-test('multipart openings and follow-ups round-trip only SDK attachment bytes, even on retry', async () => {
+test('openings and follow-ups round-trip only SDK attachment bytes, even on retry', async () => {
   const files = new Map<string, Buffer>()
   const queue: unknown[] = []
   const writes: unknown[] = []
@@ -294,27 +289,22 @@ test('multipart openings and follow-ups round-trip only SDK attachment bytes, ev
     if (path.endsWith('/harnesses')) {
       return Response.json({ harnesses: [{ harness: 'claude-code' }] })
     }
+    if (request?.method === 'PUT') {
+      const name = path.slice(path.lastIndexOf('/') + 1)
+      const bytes = Buffer.from(await new Request(url, request).arrayBuffer())
+      files.set(path.replace(/^.*(?=\/messages\/)/, `/v1/sessions/${session.id}`), bytes)
+      const mediaType = new Headers(request.headers).get('Content-Type')
+      const sha256 = createHash('sha256').update(bytes).digest('hex')
+      return Response.json({ name, mediaType, size: bytes.length, sha256 })
+    }
     if (request?.method === 'POST') {
-      const form = await new Request(url, request).formData()
-      const data = JSON.parse(String(form.get('message')))
-      const { messageId: id, text, metadata } = data.message
+      const data = JSON.parse(String(request.body))
+      const { messageId: id, text, metadata, attachments: written = [] } = data.message
       externalId ||= data.externalId
-      const attachments: InputAttachment[] = []
-      for (const file of form.getAll('attachment')) {
-        if (typeof file === 'string') {
-          throw new Error('Missing multipart file')
-        }
-        const bytes = Buffer.from(await file.arrayBuffer())
-        files.set(`/v1/sessions/${session.id}/messages/${id}/attachments/${file.name}`, bytes)
-        attachments.push({
-          name: file.name,
-          size: bytes.length,
-          path: '/private/server/file',
-          mediaType: file.type,
-          sha256: createHash('sha256').update(bytes).digest('hex'),
-          delivery: null
-        })
-      }
+      const attachments: Attachment[] = written.map((file: Attachment) => ({
+        ...file,
+        path: '/private/server/file'
+      }))
       writes.push([
         path,
         text,
@@ -324,8 +314,7 @@ test('multipart openings and follow-ups round-trip only SDK attachment bytes, ev
         ...input,
         id,
         position: String(queue.length),
-        message: { ...input.message, text, metadata },
-        attachments
+        message: { ...input.message, id, text, metadata, attachments }
       })
       return Response.json({
         created: true,
@@ -597,30 +586,32 @@ test('SDK queue placement, out-of-order tool and text revisions converge on the 
   }
   const accepted = { ...input, turnId: turn.id, state: 'accepted' }
   const text = {
-    kind: 'text',
     id: 'text',
     threadId: 'main',
     turnId: turn.id,
     position: 'e',
     at,
-    text: 'hel',
+    message: { id: 'text', kind: 'assistant.text', text: 'hel' },
     state: 'streaming'
   }
   const tool = {
-    kind: 'tool_call',
     id: 'tool',
     threadId: 'main',
     turnId: turn.id,
     position: 'd',
     at,
     state: 'running',
-    rawName: 'Read',
-    input: { path: 'src' }
+    message: { id: 'tool', kind: 'assistant.tool_call', rawName: 'Read', input: { path: 'src' } }
   }
-  const done = { ...tool, state: 'done', result: { output: 'result', isError: false } }
+  const done = {
+    ...tool,
+    state: 'done',
+    result: { message: { output: 'result', isError: false } }
+  }
+  const whole = { ...text, message: { ...text.message, text: 'hello' } }
   const current = {
     ...snapshot,
-    turns: [{ ...turn, items: [accepted, done, { ...text, text: 'hello' }] }],
+    turns: [{ ...turn, items: [accepted, done, whole] }],
     nextCursor: 'older'
   }
   const ctx = context(async (url) => {
@@ -670,6 +661,74 @@ test('SDK queue placement, out-of-order tool and text revisions converge on the 
     cursor: page.window.oldest!
   })
   expect(older.page.items.map(({ itemId }) => itemId)).toEqual(['turn-1'])
+})
+
+test('a thought cut off without its daemon stops running when its turn ends', async () => {
+  const turn = { id: 'turn', index: 1, position: 'a', threadId: 'main', startedAt: at }
+  const thought = {
+    id: 'thought',
+    threadId: 'main',
+    turnId: turn.id,
+    position: 'b',
+    at,
+    message: { id: 'thought', kind: 'assistant.reason', text: 'half a thought' },
+    state: 'streaming'
+  }
+  const ctx = context(async (url) =>
+    new URL(String(url)).pathname.endsWith('/watch')
+      ? events([
+          ['snapshot', { session: snapshot }],
+          ['turn', { turn: { ...turn, state: 'running' } }],
+          ['item', { item: thought }],
+          ['turn', { turn: { ...turn, state: 'killed', endedAt: at } }]
+        ])
+      : Response.json(session)
+  )
+  const states: unknown[] = []
+  let state = EMPTY_STRUCTURED_AGENT_SESSION
+  await subscribe(ctx, session.id, (event) => {
+    if (event.type !== 'end') {
+      state = reduceStructuredAgentSession(state, { type: 'event', event })
+      const body = state.items.find(({ itemId }) => itemId === thought.id)?.body
+      states.push(body?.kind === 'message' ? (body.state ?? 'over') : null)
+    }
+  })
+  expect(states).toEqual([null, null, 'running', 'over'])
+})
+
+test('a session list begins with one whole read of the watch, then follows its changes', async () => {
+  const row = (id: string, running = false) => ({
+    session: { ...session, id, summary: { ...session.summary, running } }
+  })
+  const answers = [
+    new Response(`event: session\ndata: ${JSON.stringify(row('ses_deleted_meanwhile'))}\n\n`, {
+      headers: { 'Content-Type': 'text/event-stream' }
+    }),
+    events([
+      ['session', row('ses_new')],
+      ['session', row('ses_old')],
+      ['synced', { hasMore: false }],
+      ['session', row('ses_old', true)],
+      ['sessionDeleted', { sessionId: 'ses_new', agentId: session.agentId }]
+    ])
+  ]
+  const ctx = context(async () => answers.shift() ?? Response.error())
+  const seen: unknown[] = []
+  await watchSessionTabs(ctx, (event) => {
+    seen.push(
+      event.type === 'snapshot'
+        ? event.sessions.map(({ sessionId }) => sessionId)
+        : event.type === 'status'
+          ? [event.session.sessionId, event.session.status]
+          : event
+    )
+  })
+  expect(seen).toEqual([
+    ['ses_new', 'ses_old'],
+    ['ses_old', 'working'],
+    { type: 'removed', sessionIds: ['ses_new'] },
+    { type: 'end' }
+  ])
 })
 
 test('answers are limited to still-pending question options; stop never targets a newer turn', async () => {

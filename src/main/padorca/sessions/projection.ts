@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto'
 import {
   messageIdFrom,
-  type InputItem,
   type Item,
+  type MessageItem,
   type Session,
   type Stamp,
   type TurnHead
@@ -101,73 +101,87 @@ function outputOf(value: unknown, truncated: boolean) {
   }
 }
 
-function bodyOf(ctx: RuntimeContext, nativeId: string, item: Item): AgentJournalItemBody | null {
-  switch (item.kind) {
-    case 'input': {
-      const { message } = item
-      if (message.kind === 'user.stop') {
-        return null
-      }
-      if (message.kind === 'user.compact') {
-        return { kind: 'status', text: 'Context compaction requested' }
-      }
+function messageBody(
+  ctx: RuntimeContext,
+  nativeId: string,
+  item: MessageItem
+): AgentJournalItemBody | null {
+  const { message, state } = item
+  switch (message.kind) {
+    case 'user.compact':
+      return { kind: 'status', text: 'Context compaction requested' }
+    case 'user.text':
+    case 'system':
       return {
         kind: 'message',
         role: message.kind === 'system' ? 'system' : 'user',
-        blocks: inputBlocks(ctx, nativeId, item)
+        blocks: inputBlocks(ctx, nativeId, message)
       }
-    }
-    case 'text':
-    case 'reasoning':
-      if (item.state === 'superseded') {
+    case 'assistant.text':
+    case 'assistant.reason':
+      if (state === 'superseded') {
         return null
       }
       return {
         kind: 'message',
-        role: item.kind === 'text' ? 'assistant' : 'reasoning',
-        blocks: [{ type: 'text', text: item.text }],
-        ...(item.state === 'streaming'
+        role: message.kind === 'assistant.text' ? 'assistant' : 'reasoning',
+        blocks: [{ type: 'text', text: message.text }],
+        ...(state === 'streaming'
           ? { state: 'running' }
-          : item.state === 'complete'
+          : state === 'complete'
             ? { state: 'completed' }
             : {})
       }
-    case 'tool_call':
+    case 'assistant.tool_call': {
+      const result = item.result?.message
       return {
         kind: 'tool-call',
         callId: item.id,
-        name: item.rawName || item.tool,
-        input: item.input,
+        name: message.rawName || message.tool,
+        input: message.input,
         state:
-          item.state === 'running'
+          state === 'running'
             ? 'running'
-            : item.state === 'done' && !item.result?.isError
+            : state === 'done' && !result?.isError
               ? 'completed'
               : 'failed',
-        ...(item.state === 'unfinished' ? { endedAs: 'interrupted' } : {}),
-        ...(item.result
-          ? { output: outputOf(item.result.output, false) }
-          : item.progress != null
+        ...(state === 'unfinished' ? { endedAs: 'interrupted' } : {}),
+        ...(result
+          ? { output: outputOf(result.output, false) }
+          : item.progress !== undefined
             ? { output: outputOf(item.progress, true) }
             : {})
       }
-    case 'question':
-      return questionBody(item)
-    case 'error':
-      return { kind: 'status', text: item.message || item.errorType }
-    case 'compaction':
-    case 'harness_fact':
-    case 'plan':
-    case 'task':
-    case 'thread':
+    }
+    case 'user.stop':
+    case 'assistant.plan':
+    case 'assistant.tool_result':
       break
   }
   return null
 }
 
-function clientMessageId(ctx: RuntimeContext, nativeId: string, item: InputItem): string {
+function bodyOf(ctx: RuntimeContext, nativeId: string, item: Item): AgentJournalItemBody | null {
+  if (item.message) {
+    return messageBody(ctx, nativeId, item)
+  }
+  switch (item.type) {
+    case 'session.question.asked':
+      return questionBody(item)
+    case 'session.error.raised':
+      return { kind: 'status', text: item.data.message || item.data.type }
+    case 'session.context.compacted':
+    case 'session.harness.emitted':
+    case 'session.task.started':
+    case 'session.thread.started':
+      break
+  }
+  return null
+}
+
+function clientMessageId(ctx: RuntimeContext, nativeId: string, item: MessageItem): string {
   const id = item.message.metadata.padorcaClientMessageId
-  return item.actor.kind === 'user' &&
+  return item.actor?.kind === 'user' &&
     item.actor.id === ctx.userId &&
     typeof id === 'string' &&
     id.length <= 512 &&
@@ -196,14 +210,15 @@ export function projectItem(
     sequence,
     observedAt,
     body,
-    revision: item.kind === 'question' ? (item.state === 'pending' ? 1 : 2) : revision,
+    revision:
+      item.type === 'session.question.asked' ? (item.state === 'pending' ? 1 : 2) : revision,
     turnScope: item.turnId ? { kind: 'turn', turnItemId: item.turnId } : { kind: 'thread' }
   }
-  if (item.kind !== 'input' || item.message.kind !== 'user.text') {
+  if (!item.message || item.message.kind !== 'user.text') {
     return { row }
   }
   const kickoff =
-    item.id === kickoffId && item.actor.kind === 'user' && item.actor.id === ctx.userId
+    item.id === kickoffId && item.actor?.kind === 'user' && item.actor.id === ctx.userId
   if (kickoff && body.kind === 'message') {
     body.origin = 'bot-created'
   }
@@ -214,7 +229,7 @@ export function projectItem(
   // The outbox fingerprint covers the uploaded refs, not the read-only history refs.
   const payloadFingerprint =
     id !== item.id &&
-    item.attachments.length &&
+    item.message.attachments?.length &&
     typeof original === 'string' &&
     /^[a-f0-9]{64}$/.test(original)
       ? original

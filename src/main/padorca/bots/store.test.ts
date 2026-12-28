@@ -68,7 +68,6 @@ test('a private Home is never readable by raw SDK id and only its reserved owner
     summary: { running: false, queued: 1, lastTurn: null, pendingQuestions: [] }
   }
   const input = {
-    kind: 'input',
     id: kickoffId,
     threadId: 'main',
     turnId: null,
@@ -76,8 +75,8 @@ test('a private Home is never readable by raw SDK id and only its reserved owner
     position: 'a',
     state: 'queued',
     actor: { kind: 'user', id: 'owner', name: 'Owner' },
-    attachments: [],
     message: {
+      id: kickoffId,
       kind: 'user.text',
       text: botFirstKickoff(bot),
       metadata: { padorcaOrigin: 'bot-created' }

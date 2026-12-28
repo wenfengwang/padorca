@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import type { InputAttachment, InputItem } from '@paddockai/server'
+import type { Attachment, SystemMessage, UserTextMessage } from '@paddockai/server'
 import { sanitizeAgentSessionAttachmentName } from '../../../shared/agent-session/agent-session-attachments'
 import { PADORCA_ATTACHMENT_MAX_BYTES as MAX_FILE } from '../../../shared/agent-session/padorca-attachment-limits'
 import type { AttachmentTextRequest } from '../../../shared/attachment-text/attachment-text-source'
@@ -12,15 +12,19 @@ import { openChat } from './access'
 import { ROOT, missing, staged } from './attachments'
 
 // Only SDK history can issue a reference. Neither virtual path is a filesystem address.
-type Recorded = { owner: string; sessionId: string; messageId: string; file: InputAttachment }
+type Recorded = { owner: string; sessionId: string; messageId: string; file: Attachment }
 const recorded = new Map<string, Recorded>()
 
-export function inputBlocks(ctx: RuntimeContext, sessionId: string, item: InputItem) {
-  const text = [item.message.text ?? item.message.reason]
+export function inputBlocks(
+  ctx: RuntimeContext,
+  sessionId: string,
+  message: SystemMessage | UserTextMessage
+) {
+  const text = [message.text]
   const images: { type: 'image-ref'; path: string }[] = []
-  for (const file of item.attachments) {
+  for (const file of ('attachments' in message && message.attachments) || []) {
     const owner = scope(ctx)
-    const key = JSON.stringify([owner, sessionId, item.id, file.name, file.sha256])
+    const key = JSON.stringify([owner, sessionId, message.id, file.name, file.sha256])
     const hex = createHash('sha256').update(key).digest('hex')
     const id = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`
     const path = `${ROOT}/${id}/${sanitizeAgentSessionAttachmentName(file.name)}`
@@ -28,7 +32,7 @@ export function inputBlocks(ctx: RuntimeContext, sessionId: string, item: InputI
     if (recorded.size >= 16_384) {
       recorded.delete(recorded.keys().next().value ?? '')
     }
-    recorded.set(path, { owner, sessionId, messageId: item.id, file })
+    recorded.set(path, { owner, sessionId, messageId: message.id, file })
     if (agentInlineImageMimeType(path)) {
       images.push({ type: 'image-ref', path })
     } else {

@@ -128,7 +128,7 @@ export async function recordedInput(
     const found =
       page.items.find((item) => item.id === id) ??
       page.turns.flatMap((turn) => turn.items).find((item) => item.id === id)
-    if (found?.kind === 'input') {
+    if (found?.actor) {
       return found
     }
     if (!page.nextCursor) {
@@ -233,8 +233,8 @@ export async function sendRecorded(
   )
   return {
     recorded:
-      input?.actor.kind === 'user' &&
+      input?.actor?.kind === 'user' &&
       input.actor.id === ctx.userId &&
-      input.message.metadata.padorcaClientMessageId === clientMessageId
+      input.message?.metadata.padorcaClientMessageId === clientMessageId
   }
 }

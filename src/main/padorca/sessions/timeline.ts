@@ -56,7 +56,8 @@ export class Timeline {
 
   update(source: TurnHead | Item): { rows: Projected[]; removedItemIds: string[] } {
     const previous = this.entries.get(source.id)
-    const next = 'kind' in source ? this.putItem(source) : this.putTurn(source)
+    const next = 'turnId' in source ? this.putItem(source) : this.putTurn(source)
+    const cut = 'turnId' in source ? [] : this.cutTexts(source)
     if (!next && !previous) {
       return { rows: [], removedItemIds: [] }
     }
@@ -67,10 +68,10 @@ export class Timeline {
       previous.turnId === next.turnId &&
       previous.index === next.index
     ) {
-      return { rows: [next], removedItemIds: [] }
+      return { rows: [next, ...cut], removedItemIds: [] }
     }
     return {
-      rows: this.order(next),
+      rows: [...new Set([...this.order(next), ...cut])],
       removedItemIds: !next && previous ? [previous.row.itemId] : []
     }
   }
@@ -83,6 +84,19 @@ export class Timeline {
     this.entries.set(turn.id, entry)
     this.latest = Math.max(turn.index, this.latest)
     return entry
+  }
+
+  // Paddock records no end for a text whose daemon was gone when its turn ended.
+  private cutTexts(turn: TurnHead): Entry[] {
+    const cut: Entry[] = []
+    for (const entry of turn.endedAt ? this.entries.values() : []) {
+      const { body, revision } = entry.row
+      if (entry.turnId === turn.id && body.kind === 'message' && body.state === 'running') {
+        entry.row = { ...entry.row, revision: revision + 1, body: { ...body, state: undefined } }
+        cut.push(entry)
+      }
+    }
+    return cut
   }
 
   private putItem(item: Item): Entry | undefined {

@@ -119,9 +119,9 @@ async function confirmed(
     )
   }
   if (
-    input.actor.kind !== 'user' ||
+    input.actor?.kind !== 'user' ||
     input.actor.id !== ctx.userId ||
-    input.message.kind !== 'user.text' ||
+    input.message?.kind !== 'user.text' ||
     input.message.text !== sent.text ||
     input.message.metadata.padorcaBodyFingerprint !== sent.metadata.padorcaBodyFingerprint
   ) {
@@ -131,7 +131,7 @@ async function confirmed(
   if (!submission || submission.clientMessageId !== sent.metadata.padorcaClientMessageId) {
     conflict()
   }
-  confirmUploads(input, sent.paths, sent.entries)
+  confirmUploads(input.message.attachments ?? [], sent.paths, sent.entries)
   delete submission.submittedSequence
   return submission
 }

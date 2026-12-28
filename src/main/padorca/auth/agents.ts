@@ -33,10 +33,7 @@ export async function providers(
   user: Identity,
   signal: AbortSignal
 ): Promise<PadorcaSandboxProvider[]> {
-  const data = await user.paddock
-    .project(user.projectId)
-    .sandboxProviders.list({ limit: 200 }, { signal })
-    .all()
+  const data = await user.paddock.project(user.projectId).sandboxProviders.list({ signal }).all()
   return data
     .filter((provider) => provider.scope === 'deployment' && provider.kind !== 'ssh')
     .map(({ id, name, kind, scope, default: isDefault }) => ({

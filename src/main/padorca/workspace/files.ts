@@ -40,15 +40,11 @@ function notFound(): never {
 async function directory(ctx: RuntimeContext, cwd: string, markGitRepos = false) {
   const listed = await readEntries(ctx, cwd)
   const entries: { name: string; isDirectory: boolean; isSymlink: boolean; isGitRepo?: true }[] =
-    listed.flatMap((entry) => {
-      const name = childPath(cwd, entry.path)
-      if (!name || name.includes('/') || protectedName(name)) {
-        return []
-      }
-      return [
-        { name, isDirectory: entry.type === 'directory', isSymlink: entry.type === 'symlink' }
-      ]
-    })
+    listed.flatMap(({ name, type }) =>
+      !childPath('.', name) || protectedName(name)
+        ? []
+        : [{ name, isDirectory: type === 'directory', isSymlink: type === 'symlink' }]
+    )
   if (markGitRepos) {
     for (const entry of entries) {
       if (!entry.isDirectory) {
@@ -62,9 +58,7 @@ async function directory(ctx: RuntimeContext, cwd: string, markGitRepos = false)
   }
   return {
     entries: sortDirEntries(entries),
-    ...(markGitRepos
-      ? { isGitRepo: listed.some((entry) => entry.path === posix.join(cwd, '.git')) }
-      : {})
+    ...(markGitRepos ? { isGitRepo: listed.some(({ name }) => name === '.git') } : {})
   }
 }
 

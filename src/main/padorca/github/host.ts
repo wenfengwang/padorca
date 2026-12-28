@@ -30,7 +30,7 @@ export function hostAccess(
     }
     const providers = await user.paddock
       .project(user.projectId)
-      .sandboxProviders.list({ limit: 200 }, { signal })
+      .sandboxProviders.list({ signal })
       .all()
     user.assertLive()
     return providers.some(

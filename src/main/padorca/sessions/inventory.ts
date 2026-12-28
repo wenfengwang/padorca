@@ -56,10 +56,10 @@ export async function requireWorkspace(ctx: RuntimeContext, session: Session): P
   }
 }
 
-export async function inventory(ctx: RuntimeContext) {
-  const query = ctx.agent.sessions.list({ limit: 200 }, { signal: ctx.signal })
-  const { watchCursor } = await query
-  const sessions = (await query.all()).filter(
+export async function inventory(ctx: RuntimeContext, listed?: Session[]) {
+  const all =
+    listed ?? (await ctx.agent.sessions.list({ limit: 200 }, { signal: ctx.signal }).all())
+  const sessions = all.filter(
     (session) => belongs(ctx, session) && nativeAgent(session.harness, ctx.clientCapabilities)
   )
   const removed = new Set(
@@ -90,7 +90,7 @@ export async function inventory(ctx: RuntimeContext) {
       workspaceBySession.set(session.id, id)
     }
   }
-  return { sessions, workspaces, workspaceBySession, watchCursor }
+  return { sessions, workspaces, workspaceBySession }
 }
 
 export async function listSessionInventory(ctx: RuntimeContext) {
@@ -180,24 +180,39 @@ export async function watchSessionTabs(
   ctx: RuntimeContext,
   emit?: (value: AgentSessionStatusEvent) => void
 ) {
-  const { sessions, workspaceBySession, watchCursor } = await inventory(ctx)
+  const existing = new Map<string, Session>()
   const known = new Map<string, AgentSessionStatusSummary>()
-  const aliases = sessionTabs(ctx)
-  for (const session of sessions) {
-    const workspaceId = workspaceBySession.get(session.id)
-    if (workspaceId) {
-      known.set(
-        session.id,
-        statusOf(session, aliases.get(session.id)?.native_id ?? session.id, workspaceId)
-      )
-    }
-  }
-  emit?.({ type: 'snapshot', sessions: [...known.values()] })
-  const stream = ctx.agent.sessions.watch({ since: watchCursor, signal: ctx.signal })
+  let workspaceBySession: Map<string, string> | undefined
+  const stream = ctx.agent.sessions.watch({ signal: ctx.signal })
   try {
     for await (const update of stream) {
       if (ctx.signal.aborted || update.kind === 'end') {
         break
+      }
+      // Until its first `synced` the watch lists what exists, from the start again after a lost connection.
+      if (!workspaceBySession) {
+        if (update.kind === 'session') {
+          existing.set(update.session.id, update.session)
+        } else if (update.kind === 'sessionDeleted') {
+          existing.delete(update.sessionId)
+        } else if (update.kind === 'connection' && update.state === 'reconnecting') {
+          existing.clear()
+        } else if (update.kind === 'synced') {
+          const current = await inventory(ctx, [...existing.values()])
+          workspaceBySession = current.workspaceBySession
+          const aliases = sessionTabs(ctx)
+          for (const session of current.sessions) {
+            const workspaceId = workspaceBySession.get(session.id)
+            if (workspaceId) {
+              known.set(
+                session.id,
+                statusOf(session, aliases.get(session.id)?.native_id ?? session.id, workspaceId)
+              )
+            }
+          }
+          emit?.({ type: 'snapshot', sessions: [...known.values()] })
+        }
+        continue
       }
       if (update.kind === 'sessionDeleted' && update.agentId === ctx.agentId) {
         const prior = known.get(update.sessionId)

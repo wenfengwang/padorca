@@ -4,6 +4,7 @@ import {
   linkSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -16,6 +17,7 @@ import { Paddock } from '@paddockai/server'
 import { afterEach, describe, expect, test } from 'vitest'
 import type { RuntimeContext } from '../context'
 import { initCatalog, register } from './catalog'
+import { execResponse } from './exec.test-fixture'
 import { program } from './file-sandbox'
 import { fileCalls } from './files'
 
@@ -45,6 +47,15 @@ async function fixture() {
       if (path.endsWith('/files/project/existing') && req?.method === 'GET') {
         return new Response(readFileSync(join(tree, 'existing')))
       }
+      if (path.endsWith('/files') && req?.method === 'GET') {
+        return Response.json({
+          data: readdirSync(tree, { withFileTypes: true }).map((entry) => ({
+            path: `/home/user/workspace/project/${entry.name}`,
+            type: entry.isDirectory() ? 'directory' : 'file'
+          })),
+          nextCursor: null
+        })
+      }
       if (!path.endsWith('/exec')) {
         throw new Error('Unexpected SDK request')
       }
@@ -69,14 +80,7 @@ async function fixture() {
       if (child.error) {
         throw child.error
       }
-      return Response.json({
-        stdout: child.stdout,
-        stderr: child.stderr,
-        exitCode: child.status,
-        signal: child.signal,
-        durationMs: 0,
-        truncated: false
-      })
+      return execResponse(child)
     }
   })
   const agentId = 'agt_fixture'
@@ -207,5 +211,8 @@ describe.skipIf(
     await expect(
       call('listAll', { candidatePaths: ['main.ts', 'nested/other.ts', 'hard.ts', 'sym.ts'] })
     ).resolves.toEqual(['main.ts'])
+    await expect(call('readDir', { relativePath: '' })).resolves.toMatchObject(
+      ['nested', 'binary.ts', 'hard.ts', 'main.ts', 'omit.ts', 'sym.ts'].map((name) => ({ name }))
+    )
   })
 })
